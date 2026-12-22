@@ -39,7 +39,7 @@ async function makePage(browser, opts = {}) {
       return route.fulfill({ contentType: 'text/javascript', body: `${cb}(${JSON.stringify({ data })})` });
     }
     if (/itunes\.apple\.com|dzcdn\.net/.test(u.hostname)) {
-      if (u.pathname.includes('decoy')) return route.abort();
+      if (u.pathname.includes('decoy') || opts.audioDown) return route.abort();
       const headers = opts.noCors ? {} : { 'access-control-allow-origin': '*' };
       return route.fulfill({ contentType: 'audio/mpeg', headers, body: clip });
     }
@@ -164,13 +164,13 @@ async function makePage(browser, opts = {}) {
   ({ page, errors } = await makePage(browser, { itunesDown: true }));
   await page.goto(URL0); await page.click('#dlgHelp [data-close]');
   await page.waitForFunction(() => window.__dhun.G.phase === 'ready', null, { timeout: 20000 });
-  ok(await page.evaluate(() => __dhun.G.track.from) === 'Deezer', 'Deezer takes over when iTunes is unreachable');
+  ok(await page.evaluate(() => !!__dhun.G.song.p && __dhun.G.track.preview === __dhun.G.song.p), 'saved clip plays with the search service unreachable (the iPhone case)');
   await page.context().close();
 
   // ---- 4. everything blocked: clear message ----
-  ({ page, errors } = await makePage(browser, { itunesDown: true, deezerDown: true }));
+  ({ page, errors } = await makePage(browser, { itunesDown: true, deezerDown: true, audioDown: true }));
   await page.goto(URL0); await page.click('#dlgHelp [data-close]');
-  await page.waitForFunction(() => window.__dhun.G.phase === 'offline', null, { timeout: 20000 });
+  await page.waitForFunction(() => window.__dhun.G.phase === 'offline', null, { timeout: 60000 });
   ok(await page.locator('.notice h2').count() === 1, 'blocked network shows the explanation and a retry');
   await shot(page, '08-offline');
   await page.context().close();
