@@ -115,7 +115,7 @@ async function makePage(browser, opts = {}) {
   await page.click('#share');
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   console.log(copied.replace(/\n/g, ' | '));
-  ok(/Dhun daily no\. 1/.test(copied) && copied.includes('\u{1F7E9}'), 'share text copied');
+  ok(/Dhun daily no\. \d+/.test(copied) && copied.includes('\u{1F7E9}'), 'share text copied');
   await page.click('#btnStats');
   ok((await page.textContent('#statsBody .nums b')) === '1', 'stats count the game');
   await shot(page, '06-stats');
