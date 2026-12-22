@@ -9,7 +9,7 @@
   const DAY = 86400000;
   const EPOCH_DAY = Math.floor(Date.UTC(2026, 11, 22) / DAY); // daily no. 1
   const STORE_KEY = 'dhun:v1';
-  const JUNK = /karaoke|instrumental|remix|lofi|lo-fi|cover|reprise|unplugged|slowed|reverb|mashup|tribute|revisited|recreat|jhankar|revival|medley|8d|ringtone|sped up|acoustic|\blive\b|\bdj\b|dialogue|version|flute|piano|violin|saxophone/;
+  const JUNK = /karaoke|instrumental|remix|lofi|lo-fi|cover|reprise|unplugged|slowed|reverb|mashup|tribute|revisited|recreat|jhankar|revival|medley|8d|ringtone|sped up|acoustic|\blive\b|\bdj\b|dialogue|version|flute|piano|violin|saxophone|\bmix\b|insta|trap|bootleg|edit\b/;
 
   // ---------- catalogue ----------
   const SONGS = [];
@@ -138,7 +138,8 @@
         });
       } }
   ];
-  function pickBest(song, list) {
+  function pickBest(song, list, floor) {
+    floor = floor || 0.8;
     let best = null, bestScore = 0;
     const own = fold(song.t + ' ' + song.a + ' ' + song.f, false);
     list.forEach(function (r) {
@@ -152,7 +153,11 @@
       else return;
       const label = (r.title + ' ' + (r.album || '')).toLowerCase().split(/[^a-z0-9-]+/).filter(function (w) { return own.indexOf(fold(w, false) || '~') < 0; }).join(' ');
       if (JUNK.test(label)) score -= 0.6;
-      if (score >= 0.8 && score > bestScore) { bestScore = score; best = r; r.weak = !artistHit; }
+      if (/\bdj\b/i.test(r.artist || '') && !/\bdj\b/i.test(song.a)) score -= 0.6;
+      // a track tagged as from some other film is a recreation, not the original
+      const fm = /from\s+["\u201c]([^"\u201d]+)/i.exec(r.title);
+      if (fm && song.f && fold(fm[1], false).indexOf(fold(song.f, false)) < 0 && fold(song.f, false).indexOf(fold(fm[1], false)) < 0) score -= 0.6;
+      if (score >= (artistHit ? floor : 0.8) && score > bestScore) { bestScore = score; best = r; r.weak = !artistHit; }
     });
     return best;
   }
@@ -611,7 +616,8 @@
     document.body.innerHTML = '<pre id="out" style="white-space:pre-wrap;word-break:break-all;font:12px/1.35 monospace;padding:8px;margin:0"></pre>';
     const out = $('out'), sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     const arg = function (k, d) { const m = new RegExp('[?&]' + k + '=(\\d+)').exec(location.search); return m ? +m[1] : d; };
-    const from = arg('from', 0), to = arg('to', SONGS.length), list = SONGS.slice(from, to);
+    const only = /[?&]only=([\w,]+)/.exec(location.search);
+    const from = arg('from', 0), to = arg('to', SONGS.length), list = only ? only[1].split(',').map(function (id) { return BY_ID[id]; }).filter(Boolean) : SONGS.slice(from, to);
     if (tool[1] === 'resolve') (async function () {
       let okN = 0; const miss = [];
       for (let i = 0; i < list.length; i++) {
@@ -625,7 +631,7 @@
             try { res = await PROVIDERS[0].search(q.replace(/[()?]/g, ' ')); } catch (e) { await sleep(25000); }
             await sleep(3100);
           }
-          if (res) hit = pickBest(s, res);
+          if (res) hit = pickBest(s, res, 1.3);
           if (hit && hit.weak) { weak = weak || hit; hit = null; }
           if (hit) break;
         }

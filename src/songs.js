@@ -115,7 +115,7 @@ const CATALOGUE = {
     ['Tere Naam', 'Udit Narayan, Alka Yagnik', 'Tere Naam', 2003],
     ['Main Hoon Na', 'Sonu Nigam, Shreya Ghoshal', 'Main Hoon Na', 2004],
     ['Dhoom Machale', 'Sunidhi Chauhan', 'Dhoom', 2004],
-    ['Bheege Hont Tere', 'Kunal Ganjawala', 'Murder', 2004],
+    ['Bheegey Hont Tere', 'Kunal Ganjawala', 'Murder', 2004],
     ['Tere Liye', 'Lata Mangeshkar, Roop Kumar Rathod', 'Veer-Zaara', 2004],
     ['Kajra Re', 'Alisha Chinai, Shankar Mahadevan, Javed Ali', 'Bunty Aur Babli', 2005],
     ['Woh Lamhe', 'Atif Aslam', 'Zeher', 2005],
@@ -128,7 +128,7 @@ const CATALOGUE = {
     ['Barso Re', 'Shreya Ghoshal', 'Guru', 2007],
     ['Tum Se Hi', 'Mohit Chauhan', 'Jab We Met', 2007],
     ['Mauja Hi Mauja', 'Mika Singh', 'Jab We Met', 2007],
-    ['Aankhon Mein Teri', 'KK', 'Om Shanti Om', 2007],
+    ['Ajab Si (Aankhon Mein Teri)', 'KK', 'Om Shanti Om', 2007],
     ['Dard-E-Disco', 'Sukhwinder Singh', 'Om Shanti Om', 2007],
     ['Pehli Nazar Mein', 'Atif Aslam', 'Race', 2008],
     ['Kabhi Kabhi Aditi', 'Rashid Ali', 'Jaane Tu Ya Jaane Na', 2008],
@@ -284,5 +284,3 @@ const CATALOGUE = {
   ]
 };
 
-/* Saved preview clip addresses, filled by opening the site with ?resolve (see README). Format: 'N|uuid|mzaf id' or a full URL. */
-const PREVIEWS = {};
