@@ -571,11 +571,12 @@ const PREVIEWS = {};
     if (!code) return '';
     if (/^https:/.test(code)) return code;
     const p = code.split('|');
+    if (p[2].charAt(0) === 'z') { let n = 0n; for (const c of p[2].slice(1)) n = n * 36n + BigInt(parseInt(c, 36)); p[2] = n.toString(); }
     return 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview' + p[0] + '/v4/' + p[1].slice(0, 2) + '/' + p[1].slice(2, 4) + '/' + p[1].slice(4, 6) + '/' + p[1] + '/mzaf_' + p[2] + '.plus.aac.p.m4a';
   }
   function compress(url) {
     const m = /^https:\/\/audio-ssl\.itunes\.apple\.com\/itunes-assets\/AudioPreview(\d+)\/v4\/(\w\w)\/(\w\w)\/(\w\w)\/([0-9a-f-]{36})\/mzaf_(\d+)\.plus\.aac\.p\.m4a$/.exec(url);
-    return m && (m[2] + m[3] + m[4]) === m[5].slice(0, 6) ? m[1] + '|' + m[5] + '|' + m[6] : url;
+    return m && (m[2] + m[3] + m[4]) === m[5].slice(0, 6) ? m[1] + '|' + m[5] + '|z' + BigInt(m[6]).toString(36) : url;
   }
   Object.keys(CATALOGUE).forEach(function (g) {
     POOLS[g] = [];
@@ -697,12 +698,12 @@ const PREVIEWS = {};
       const artistHit = song.artists.some(function (a) { return hasName(r.artist || '', a); });
       const filmHit = !!song.f && (fold((r.album || '') + ' ' + r.title, false).indexOf(fold(song.f, false)) >= 0);
       let score;
-      if (sim >= 0.8 && (artistHit || filmHit)) score = sim + (artistHit ? 0.2 : 0) + (filmHit ? 0.2 : 0);
+      if (sim >= 0.8 && (artistHit || filmHit)) score = sim + (artistHit ? 0.6 : 0) + (filmHit ? 0.2 : 0);
       else if (sim >= 0.95) score = sim - 0.1;
       else return;
       const label = (r.title + ' ' + (r.album || '')).toLowerCase().split(/[^a-z0-9-]+/).filter(function (w) { return own.indexOf(fold(w, false) || '~') < 0; }).join(' ');
       if (JUNK.test(label)) score -= 0.6;
-      if (score >= 0.8 && score > bestScore) { bestScore = score; best = r; }
+      if (score >= 0.8 && score > bestScore) { bestScore = score; best = r; r.weak = !artistHit; }
     });
     return best;
   }
@@ -1168,7 +1169,7 @@ const PREVIEWS = {};
         const s = list[i]; document.title = 'R ' + (i + 1) + '/' + list.length;
         const first = s.artists[0];
         const qs = (s.g === 'indie' || !s.f || s.f === s.t) ? [s.t + ' ' + first, s.t] : [s.t + ' ' + s.f, s.t + ' ' + first, s.t];
-        let hit = null;
+        let hit = null, weak = null;
         for (const q of qs) {
           let res = null;
           for (let tryN = 0; tryN < 4 && !res; tryN++) {
@@ -1176,9 +1177,12 @@ const PREVIEWS = {};
             await sleep(3100);
           }
           if (res) hit = pickBest(s, res);
+          if (hit && hit.weak) { weak = weak || hit; hit = null; }
           if (hit) break;
         }
-        if (hit) { okN++; out.textContent += s.id + ":'" + compress(hit.preview) + "',//" + String(hit.title).slice(0, 30) + '~' + String(hit.artist).slice(0, 16) + '\n'; }
+        const flag = hit ? '' : '?';
+        hit = hit || weak;
+        if (hit) { okN++; out.textContent += s.id + ":'" + compress(hit.preview) + "',//" + flag + String(hit.title).slice(0, 30) + '~' + String(hit.artist).slice(0, 16) + '\n'; }
         else miss.push(s.id + ' ' + s.t);
       }
       out.textContent += 'DONE ' + okN + ' ok, missing: ' + miss.join('; ') + '\n'; document.title = 'R DONE';
