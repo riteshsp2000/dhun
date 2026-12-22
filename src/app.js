@@ -270,6 +270,7 @@
     length() { return this.buf ? this.buf.duration - this.offset : (this.el && isFinite(this.el.duration) ? this.el.duration : 30); }
   };
 
+  window.__dhun = {};
   // ---------- feedback: sound, vibration, reaction lines ----------
   // Reaction shown on the result card, one per clip length (edit freely).
   const REACT_WIN = [
@@ -304,12 +305,15 @@
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur + 0.03);
   }
+  let fxNode = null;
+  function stopFx() { if (fxNode) { try { fxNode.stop(); } catch (e) {} fxNode = null; } }
   function playFx(kind, level) {
     const ctx = fxCtx(); if (!ctx) return;
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
     if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
-    const clip = CLIPS[kind === 'win' ? 'win-' + level : kind];
-    if (clip) { const src = ctx.createBufferSource(); src.buffer = clip; src.connect(ctx.destination); src.start(); return; }
+    stopFx();
+    const clip = CLIPS[kind === 'win' ? 'win-' + level : kind] || (kind === 'close' ? CLIPS.wrong : null);
+    if (clip) { const src = ctx.createBufferSource(); src.buffer = clip; src.connect(ctx.destination); src.start(); fxNode = src; window.__dhun.fxPlayed = kind + ':clip'; return; }
     const t = ctx.currentTime + 0.03;
     if (kind === 'win') {
       // the faster the guess, the longer the fanfare
@@ -408,7 +412,7 @@
     Player.stop();
     G.tries.push(t);
     if (t.k === 'correct') finish(true);
-    else if (G.tries.length >= MAX_TRIES) finish(false);
+    else if (G.tries.length >= MAX_TRIES) finish(false, t.k !== 'skip');
     else { persistDaily(); render(); }
   }
   function guess(id) {
@@ -417,18 +421,17 @@
     if (G.tries.some(function (t) { return t.id === id; })) { toast('You already tried that one'); return; }
     const v = judge(g);
     G.picked = null;
-    const last = G.tries.length + 1 >= MAX_TRIES;
-    if (v.k !== 'correct' && !last) feedback(v.k);
+    if (v.k !== 'correct') feedback(v.k);
     addTry({ k: v.k, id: id, why: v.why || '' });
     if (v.k === 'close') toast(v.why + '. Wrong song.');
     else if (v.k === 'wrong' && !G.done) toast(pick(REACT_WRONG, G.tries.length + id.length));
   }
   function skip() { if (G.done || G.phase !== 'ready') return; G.picked = null; if (G.tries.length + 1 < MAX_TRIES) feedback('skip'); addTry({ k: 'skip' }); }
 
-  function finish(won) {
+  function finish(won, quiet) {
     G.done = true; G.won = won;
     const n = G.tries.length;
-    feedback(won ? 'win' : 'lose', n);
+    if (!quiet) feedback(won ? 'win' : 'lose', n);   // a final wrong guess has already had its sound
     if (G.mode === 'daily') {
       const st = store.stats.daily, d = today();
       st.played++;
@@ -676,6 +679,7 @@
   $('play').addEventListener('click', function () {
     if (G.phase !== 'ready') return;
     if (Player.playing) { Player.stop(); return; }
+    stopFx();
     Player.play(G.done ? Player.length() : clipLen());
   });
   Player.onstate = function (on) { $('tape').classList.toggle('is-playing', on); renderPlay(); if (!on) paintProgress(0); };
@@ -692,7 +696,7 @@
     d.addEventListener('click', function (e) { if (e.target === d || e.target.hasAttribute('data-close')) { if (d.close) d.close(); else d.removeAttribute('open'); } });
   });
 
-  window.__dhun = { G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText };
+  Object.assign(window.__dhun, { clips: CLIPS, G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText });
 
   // ---------- maintenance tools: ?resolve bakes clip addresses, ?verify checks them ----------
   const tool = /[?&](resolve|verify)\b/.exec(location.search);
