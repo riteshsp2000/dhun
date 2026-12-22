@@ -110,6 +110,8 @@ async function makePage(browser, opts = {}) {
   ok(await page.locator('#tries li.wrong').count() === 1, 'repeat guess is refused');
   await guess(picks.right);
   ok(await page.locator('#tries li.correct').count() === 1 && await page.locator('.result-kicker.win').count() === 1, 'correct guess wins');
+  // sound switches: meme clips off falls back to the tune, action sounds off is silent
+  await page.evaluate(() => { __dhun.fxPlayed = null; });
   ok((await page.textContent('.result-title')) === picks.right, 'result shows the song');
   await shot(page, '05-won');
   await page.click('#share');
@@ -136,6 +138,10 @@ async function makePage(browser, opts = {}) {
   ok(await page.locator('.result-kicker.loss').count() === 1, 'six skips ends the round as a miss');
   ok(await page.evaluate(() => __dhun.G.song.g === 'retro'), 'retro daily picks a retro song');
   await shot(page, '07-lost');
+  // sound settings
+  await page.click('#btnSound'); await page.click('#setMemes'); await page.click('#dlgSound [data-close]');
+  ok(await page.evaluate(() => __dhun.store().memes === false), 'meme clips switch is saved');
+  await shot(page, '10-sound');
   // free play
   await page.click('#again');
   await page.waitForFunction(() => window.__dhun.G.phase === 'ready' && __dhun.G.mode === 'free' && !__dhun.G.done);
@@ -144,6 +150,17 @@ async function makePage(browser, opts = {}) {
   await page.click('#again');
   await page.waitForFunction(id => window.__dhun.G.phase === 'ready' && !__dhun.G.done && __dhun.G.song.id !== id, s1);
   ok(true, 'free play serves a new song each round');
+  ok(await page.evaluate(() => new Promise(r => setTimeout(() => { const q = __dhun.queue[__dhun.G.genre]; r(q.length >= 3 && __dhun.decoded.has(q[0].p) && __dhun.bytes.has(q[1].p) && __dhun.bytes.has(q[2].p)); }, 1200))), 'next song is decoded and the two after are downloaded ahead');
+  const t0 = Date.now(); for (let i = 0; i < 6; i++) await page.click('#skip'); await page.click('#again');
+  await page.waitForFunction(() => window.__dhun.G.phase === 'ready' && !__dhun.G.done);
+  const instant = await page.evaluate(() => document.getElementById('playTitle').textContent);
+  ok(instant === 'Play 0.1s', 'preloaded next song is ready without a loading state');
+  // backgrounding the page marks audio stale; the next tap still plays
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); Object.defineProperty(document, 'hidden', { value: false, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.click('#skip'); await page.click('#play'); await page.waitForTimeout(200);
+  const woke = await page.evaluate(() => document.getElementById('tape').classList.contains('is-playing'));
+  await page.waitForTimeout(700);
+  ok(woke && await page.evaluate(() => !document.getElementById('tape').classList.contains('is-playing')), 'clip still plays after the page was backgrounded');
   // keyboard: arrow + enter
   const right = await page.evaluate(() => __dhun.G.song.t);
   await page.fill('#q', right); await page.waitForSelector('#sug li[data-id]');

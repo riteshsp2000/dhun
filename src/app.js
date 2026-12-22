@@ -194,25 +194,75 @@
   }
 
   // ---------- audio ----------
+  // One AudioContext for clips and effects. Phones put it to sleep when the page is backgrounded or a call
+  // comes in, and it can come back "running" but silent, so every tap goes through wakeAudio().
+  let audioStale = false;
+  document.addEventListener('visibilitychange', function () { if (document.hidden) audioStale = true; });
+  window.addEventListener('pageshow', function (e) { if (e.persisted) audioStale = true; });
+  window.addEventListener('focus', function () { const c = Player.ctx; if (c && c.state !== 'running') audioStale = true; });
+  function fxCtx() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+      if (!Player.ctx || Player.ctx.state === 'closed') Player.ctx = new AC();
+      return Player.ctx;
+    } catch (e) { return null; }
+  }
+  function within(promise, ms) { return Promise.race([promise, new Promise(function (r) { setTimeout(function () { r('timeout'); }, ms); })]); }
+  async function wakeAudio() {
+    let ctx = fxCtx(); if (!ctx) return null;
+    // iPhones mute Web Audio when the ringer switch is on silent unless the page asks for playback
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    if (ctx.state === 'running' && !audioStale) return ctx;
+    const stale = audioStale; audioStale = false;
+    try {
+      // these calls start inside the tap, which is what the browser needs to let sound through
+      const job = (stale && ctx.state === 'running') ? ctx.suspend().then(function () { return ctx.resume(); }) : ctx.resume();
+      await within(job, 700);
+    } catch (e) {}
+    if (ctx.state === 'running') return ctx;
+    // the old context will not wake: replace it (decoded audio carries over)
+    diag('audio context ' + ctx.state + ', rebuilt');
+    try { ctx.close(); } catch (e) {}
+    Player.ctx = null; ctx = fxCtx(); if (!ctx) return null;
+    try { await within(ctx.resume(), 700); } catch (e) {}
+    return ctx;
+  }
+
+  // Preview audio is fetched and decoded once, then kept so later rounds start instantly.
+  const BYTES = new Map(), DECODED = new Map();
+  function trim(map, keep) { while (map.size > keep) map.delete(map.keys().next().value); }
+  function getBytes(url) {
+    if (!BYTES.has(url)) {
+      const p = fetch(url).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); });
+      BYTES.set(url, p); p.catch(function () { BYTES.delete(url); }); trim(BYTES, 12);
+    }
+    return BYTES.get(url);
+  }
+  function getDecoded(url) {
+    if (!DECODED.has(url)) {
+      const p = getBytes(url).then(function (data) {
+        const ctx = fxCtx(); if (!ctx) throw new Error('no web audio');
+        return new Promise(function (ok, bad) { const d = ctx.decodeAudioData(data.slice(0), ok, bad); if (d && d.catch) d.catch(bad); });
+      }).then(function (buf) {
+        // start at the first audible sample so a 0.1s clip is never silence
+        const ch = buf.getChannelData(0), lim = Math.min(ch.length, buf.sampleRate * 4);
+        let peak = 0, offset = 0; for (let i = 0; i < lim; i += 16) { const v = Math.abs(ch[i]); if (v > peak) peak = v; }
+        const gate = Math.max(0.02, peak * 0.08);
+        for (let k = 0; k < lim; k++) { if (Math.abs(ch[k]) > gate) { offset = Math.max(0, k / buf.sampleRate - 0.005); break; } }
+        return { buf: buf, offset: offset };
+      });
+      DECODED.set(url, p); p.catch(function () { DECODED.delete(url); }); trim(DECODED, 3);
+    }
+    return DECODED.get(url);
+  }
+
   const Player = {
     ctx: null, buf: null, el: null, offset: 0, node: null, timer: 0, raf: 0, playing: false, onstate: function () {}, ontick: function () {},
     async load(url) {
       this.stop(); this.buf = null; this.el = null; this.offset = 0;
       try {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) throw new Error('no web audio');
-        if (!this.ctx) this.ctx = new AC();
-        const res = await fetch(url);
-        if (!res.ok) throw new Error('http ' + res.status);
-        const data = await res.arrayBuffer();
-        const ctx = this.ctx;
-        this.buf = await new Promise(function (ok, bad) { const p = ctx.decodeAudioData(data, ok, bad); if (p && p.catch) p.catch(bad); });
-        // start at the first audible sample so a 0.1s clip is never silence
-        const ch = this.buf.getChannelData(0), lim = Math.min(ch.length, this.buf.sampleRate * 4);
-        let peak = 0; for (let i = 0; i < lim; i += 16) { const v = Math.abs(ch[i]); if (v > peak) peak = v; }
-        const gate = Math.max(0.02, peak * 0.08);
-        for (let k = 0; k < lim; k++) { if (Math.abs(ch[k]) > gate) { this.offset = Math.max(0, k / this.buf.sampleRate - 0.005); break; } }
-        this.mode = 'buffer';
+        const d = await getDecoded(url);
+        this.buf = d.buf; this.offset = d.offset; this.mode = 'buffer';
       } catch (e) {
         // preview host did not allow a direct download: fall back to a plain audio element
         this.buf = null;
@@ -234,11 +284,10 @@
       this.stop();
       const self = this;
       let t0 = 0, clock;
-      // iPhones mute Web Audio when the ringer switch is on silent unless the page asks for playback
-      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+      const turn = this.turn;
       if (this.buf) {
-        const ctx = this.ctx;
-        if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) {} }
+        const ctx = await wakeAudio();
+        if (!ctx || turn !== this.turn) return;
         dur = Math.min(dur, this.buf.duration - this.offset);
         const src = ctx.createBufferSource(), gain = ctx.createGain();
         src.buffer = this.buf; src.connect(gain); gain.connect(ctx.destination);
@@ -248,6 +297,11 @@
         src.start(now, this.offset, dur);
         src.onended = function () { if (self.node === src) self.stop(); };
         this.node = src; t0 = now; clock = function () { return ctx.currentTime - t0; };
+        // if the context clock is not moving, sound is not coming out: flag it so the next tap rebuilds audio
+        const wall = performance.now();
+        this.watch = setTimeout(function () {
+          if (self.node === src && ctx.currentTime - t0 < 0.02 && performance.now() - wall > 500) { audioStale = true; diag('audio clock stuck'); self.stop(); toast('Sound was asleep. Tap play again.'); }
+        }, 650);
       } else if (this.el) {
         const el = this.el;
         try { el.currentTime = 0; } catch (e) {}
@@ -264,7 +318,8 @@
     stop() {
       if (this.node) { const n = this.node; this.node = null; try { n.onended = null; n.stop(); } catch (e) {} }
       if (this.el) { try { this.el.pause(); } catch (e) {} }
-      clearTimeout(this.timer); cancelAnimationFrame(this.raf);
+      clearTimeout(this.timer); clearTimeout(this.watch); cancelAnimationFrame(this.raf);
+      this.turn = (this.turn || 0) + 1;
       if (this.playing) { this.playing = false; this.onstate(false); }
     },
     length() { return this.buf ? this.buf.duration - this.offset : (this.el && isFinite(this.el.duration) ? this.el.duration : 30); }
@@ -313,9 +368,6 @@
     window.__dhun.fxPlayed = bucket + ':' + c.name;
     return c.buf;
   }
-  function fxCtx() {
-    try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; if (!Player.ctx) Player.ctx = new AC(); return Player.ctx; } catch (e) { return null; }
-  }
   function tone(ctx, t, freq, dur, type, vol, slideTo) {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
@@ -325,12 +377,10 @@
   }
   let fxNode = null;
   function stopFx() { if (fxNode) { try { fxNode.stop(); } catch (e) {} fxNode = null; } }
-  function playFx(kind, level) {
-    const ctx = fxCtx(); if (!ctx) return;
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
-    if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
+  async function playFx(kind, level) {
+    const ctx = await wakeAudio(); if (!ctx) return;
     stopFx();
-    const clip = pickClip(kind, level);
+    const clip = store.memes === false ? null : pickClip(kind, level);
     if (clip) { const src = ctx.createBufferSource(); src.buffer = clip; src.connect(ctx.destination); src.start(); fxNode = src; return; }
     const t = ctx.currentTime + 0.03;
     if (kind === 'win') {
@@ -363,9 +413,8 @@
     } catch (e) {}
   }
   function feedback(kind, level) {
-    if (store.fx === false) return;
-    playFx(kind, level);
-    haptic(kind === 'win' ? [30, 50, 30, 50, 80] : kind === 'lose' ? [220, 90, 220] : kind === 'wrong' ? [140] : kind === 'close' ? [40, 70, 40] : [15]);
+    if (store.fx !== false) playFx(kind, level);
+    if (store.haptics !== false) haptic(kind === 'win' ? [30, 50, 30, 50, 80] : kind === 'lose' ? [220, 90, 220] : kind === 'wrong' ? [140] : kind === 'close' ? [40, 70, 40] : [15]);
   }
   function pick(list, seed) { return list[seed % list.length]; }
 
@@ -382,6 +431,36 @@
     save();
   }
 
+  // Free play draws from a shuffled queue per genre so the next songs are known and can be loaded early.
+  const QUEUE = {};
+  function queueFor(genre) {
+    const q = QUEUE[genre] = QUEUE[genre] || [];
+    if (q.length < 6) {
+      const skip = q.map(function (s) { return s.id; }).concat(G.seen.slice(-Math.min(40, Math.floor(POOLS[genre].length / 2))));
+      const more = POOLS[genre].filter(function (s) { return skip.indexOf(s.id) < 0; });
+      for (let i = more.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = more[i]; more[i] = more[j]; more[j] = t; }
+      more.forEach(function (s) { q.push(s); });
+    }
+    return q;
+  }
+  let aheadTimer = 0;
+  function loadAhead() {
+    clearTimeout(aheadTimer);
+    aheadTimer = setTimeout(function () {
+      const lite = navigator.connection && navigator.connection.saveData;
+      const next = queueFor(G.genre).filter(function (s) { return s.p && !s.pBad && (!G.song || s.id !== G.song.id); }).slice(0, 3);
+      next.forEach(function (s, i) { (i === 0 ? getDecoded(s.p) : getBytes(s.p)).catch(function () {}); });   // next one ready to play, two more downloaded
+      if (lite) return;
+      // one song for every other genre, download only, so switching genre is quick too
+      GENRES.forEach(function (g) {
+        if (g.id === G.genre) return;
+        const rec = G.mode === 'daily' ? dailyRec(g.id) : null;
+        const s = G.mode === 'daily' ? (rec && BY_ID[rec.sid]) || dailyOrder(g.id, today())[0] : queueFor(g.id)[0];
+        if (s && s.p && !s.pBad) getBytes(s.p).catch(function () {});
+      });
+    }, 400);
+  }
+
   async function startRound() {
     const token = ++G.token;
     Player.stop();
@@ -392,9 +471,7 @@
       if (rec && BY_ID[rec.sid]) { candidates = [BY_ID[rec.sid]]; G.tries = rec.tries || []; G.done = !!rec.done; G.won = !!rec.won; }
       else candidates = dailyOrder(G.genre, today()).slice(0, 8);
     } else {
-      const pool = POOLS[G.genre].filter(function (s) { return G.seen.indexOf(s.id) < 0; });
-      const from = pool.length ? pool : POOLS[G.genre];
-      candidates = from.slice().sort(function () { return Math.random() - 0.5; }).slice(0, 8);
+      candidates = queueFor(G.genre).slice(0, 8);
     }
     render();
     let offline = false;
@@ -403,8 +480,11 @@
         const track = await cue(song);
         if (token !== G.token) return;
         G.song = song; G.track = track; G.phase = 'ready';
-        if (G.mode === 'free') { G.seen.push(song.id); if (G.seen.length > 60) G.seen.shift(); }
-        persistDaily(); render(); return;
+        if (G.mode === 'free') {
+          const q = QUEUE[G.genre], at = q.indexOf(song); if (at >= 0) q.splice(0, at + 1);   // drop it and any that failed before it
+          G.seen.push(song.id); if (G.seen.length > 60) G.seen.shift();
+        }
+        persistDaily(); render(); loadAhead(); return;
       } catch (e) {
         if (token !== G.token) return;
         delete store.cache[song.id];
@@ -705,16 +785,22 @@
   document.addEventListener('keydown', function (e) {
     if (e.code === 'Space' && !/INPUT|TEXTAREA|BUTTON/.test(document.activeElement.tagName) && !document.querySelector('dialog[open]')) { e.preventDefault(); $('play').click(); }
   });
-  const fxToggle = $('fxToggle');
-  if (fxToggle) { fxToggle.checked = store.fx !== false; fxToggle.addEventListener('change', function () { store.fx = fxToggle.checked; save(); if (store.fx) feedback('close'); }); }
+  [['setFx', 'fx'], ['setMemes', 'memes'], ['setHaptics', 'haptics']].forEach(function (pair) {
+    const box = $(pair[0]); if (!box) return;
+    box.checked = store[pair[1]] !== false;
+    box.addEventListener('change', function () { store[pair[1]] = box.checked; save(); syncSound(); });
+  });
+  function syncSound() { const m = $('setMemes'); if (m) { m.disabled = store.fx === false; m.closest('.switch-row').classList.toggle('off', store.fx === false); } }
+  syncSound();
   function openDlg(d) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
   $('btnHelp').onclick = function () { openDlg($('dlgHelp')); };
   $('btnStats').onclick = function () { renderStats(); openDlg($('dlgStats')); };
+  $('btnSound').onclick = function () { openDlg($('dlgSound')); };
   Array.prototype.forEach.call(document.querySelectorAll('dialog'), function (d) {
     d.addEventListener('click', function (e) { if (e.target === d || e.target.hasAttribute('data-close')) { if (d.close) d.close(); else d.removeAttribute('open'); } });
   });
 
-  Object.assign(window.__dhun, { buckets: BUCKETS, G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText });
+  Object.assign(window.__dhun, { buckets: BUCKETS, decoded: DECODED, bytes: BYTES, queue: QUEUE, store: function () { return store; }, G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText });
 
   // ---------- maintenance tools: ?resolve bakes clip addresses, ?verify checks them ----------
   const tool = /[?&](resolve|verify)\b/.exec(location.search);

@@ -24,7 +24,7 @@ To refresh or add clips, open the live site in a desktop browser:
 
 ## Sounds, vibration and reaction lines
 
-Guesses play a sound and vibrate (toggle it under How to play). With no clips, the game uses built-in synthesised effects.
+Guesses play a sound and vibrate. The Sound button has three switches: action sounds on or off, meme clips or the built-in tunes, and vibration. With no clips, the game uses built-in synthesised effects.
 
 ### Clip buckets
 
@@ -42,3 +42,7 @@ To add a clip: upload the audio file (mp3, m4a, wav or ogg; letters, digits, spa
 A file that is listed but not uploaded yet is skipped. An empty bucket falls back to the built-in effect, and an empty `correct_fast` borrows from `correct`.
 
 The lines shown on the result card live in `REACT_WIN`, `REACT_LOSE` and `REACT_WRONG` at the top of the feedback section in `src/app.js`.
+
+## Loading
+
+A round's whole 30-second preview is downloaded and decoded when the round is cued, so skipping to a longer clip never waits on the network. In free play the next song is decoded and the two after it are downloaded while you play, and one song for each other genre is downloaded in the background (skipped when the browser asks to save data).
