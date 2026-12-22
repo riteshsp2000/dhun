@@ -22,7 +22,8 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;touch-action:manipulation}
+button,.genres,.tries,.ladder,.tape{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 body{margin:0;background:var(--ink);color:var(--paper);font-family:var(--ui);font-size:16px;line-height:1.45;
   min-height:100vh;-webkit-font-smoothing:antialiased}
 button,input{font:inherit;color:inherit}
@@ -136,6 +137,7 @@ button:disabled{cursor:default}
 
 /* result */
 .result{background:var(--ink-2);border-radius:var(--r-l);padding:16px}
+.result-react{margin:0 0 6px;font-family:var(--display);font-size:22px;line-height:1.2;color:var(--paper)}
 .result-kicker{margin:0;font-size:16px}
 .result-kicker.win{color:var(--mint)}
 .result-kicker.loss{color:var(--marigold)}
@@ -175,6 +177,8 @@ dialog .close{float:right;border:0;background:none;font-size:15px;text-decoratio
 .dist i{display:block;height:20px;min-width:22px;background:var(--ink);color:var(--paper);border-radius:5px;font-style:normal;text-align:right;padding:0 6px;line-height:20px}
 .dist i.hit{background:var(--rani)}
 .fine{font-size:14px;color:#4a437e}
+.toggle{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-weight:500}
+.toggle input{width:20px;height:20px;accent-color:var(--rani)}
 .fine-dark{font-size:13px;color:var(--mute);word-break:break-word}
 footer{margin-top:28px;color:var(--mute);font-size:14px}
 </style>
@@ -227,7 +231,7 @@ footer{margin-top:28px;color:var(--mute);font-size:14px}
   <ol class="tries" id="tries" aria-label="Your tries"></ol>
 
   <footer>
-    <p>Dhun hosts no music. Clips are the official 30-second previews, streamed from the iTunes Search API, with Deezer as a backup.</p>
+    <p>Dhun hosts no music. Clips are the official 30-second previews from Apple's iTunes catalogue, streamed from Apple.</p>
   </footer>
 </div>
 
@@ -249,6 +253,7 @@ footer{margin-top:28px;color:var(--mute);font-size:14px}
     <li><span class="sw s"></span><span>Skipped</span></li>
   </ul>
   <p>Daily song gives everyone the same track per genre, and a new one at midnight IST. Free play never runs out.</p>
+  <label class="toggle"><input type="checkbox" id="fxToggle"> Sound effects and vibration</label>
   <p class="fine">Typing in Hinglish is fine. "kesaria", "kesariya" and "kesariyaa" all find the same song.</p>
 </dialog>
 

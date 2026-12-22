@@ -270,6 +270,83 @@
     length() { return this.buf ? this.buf.duration - this.offset : (this.el && isFinite(this.el.duration) ? this.el.duration : 30); }
   };
 
+  // ---------- feedback: sound, vibration, reaction lines ----------
+  // Reaction shown on the result card, one per clip length (edit freely).
+  const REACT_WIN = [
+    'Crorepati kaan! 0.1 second mein pakad liya.',
+    'Aadha second. Kaan nahi, radar hai.',
+    'Ek second, ek hi vaar.',
+    'Teen second. Shaandaar, bas thoda warm-up laga.',
+    'Saat second. Der aaye, durust aaye.',
+    'Poore pandrah second. Bach gaye, boss.'
+  ];
+  const REACT_LOSE = ['Arre yaar. Yeh toh har shaadi mein bajta hai.', 'Gaya haath se. Kal phir aana.', 'Playlist update karne ka time aa gaya.'];
+  const REACT_WRONG = ['Galat jawab.', 'Nahi re.', 'Yeh nahi tha, boss.', 'Kaan saaf karo, phir try karo.'];
+  // Drop your own clips into a sounds/ folder beside index.html to replace the built-in effects.
+  const CLIPS = {};
+  ['win-1', 'win-2', 'win-3', 'win-4', 'win-5', 'win-6', 'lose', 'wrong', 'close'].forEach(function (name) {
+    fetch('sounds/' + name + '.mp3').then(function (r) {
+      if (!r.ok || !/audio|octet/.test(r.headers.get('content-type') || '')) return null;
+      return r.arrayBuffer();
+    }).then(function (data) {
+      if (!data) return;
+      const ctx = fxCtx(); if (!ctx) return;
+      ctx.decodeAudioData(data, function (buf) { CLIPS[name] = buf; }, function () {});
+    }).catch(function () {});
+  });
+  function fxCtx() {
+    try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; if (!Player.ctx) Player.ctx = new AC(); return Player.ctx; } catch (e) { return null; }
+  }
+  function tone(ctx, t, freq, dur, type, vol, slideTo) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur + 0.03);
+  }
+  function playFx(kind, level) {
+    const ctx = fxCtx(); if (!ctx) return;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
+    const clip = CLIPS[kind === 'win' ? 'win-' + level : kind];
+    if (clip) { const src = ctx.createBufferSource(); src.buffer = clip; src.connect(ctx.destination); src.start(); return; }
+    const t = ctx.currentTime + 0.03;
+    if (kind === 'win') {
+      // the faster the guess, the longer the fanfare
+      const scale = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568, 2093], n = Math.max(3, 9 - level);
+      for (let i = 0; i < n; i++) tone(ctx, t + i * 0.085, scale[Math.min(i, scale.length - 1)], 0.2, 'triangle', 0.2);
+      const end = t + n * 0.085;
+      [523.25, 659.25, 783.99, 1046.5].forEach(function (f) { tone(ctx, end, f, level <= 2 ? 0.9 : 0.5, 'triangle', 0.12); });
+      if (level <= 2) for (let k = 0; k < 6; k++) tone(ctx, end + 0.1 + k * 0.07, 2093 + (k % 3) * 523, 0.07, 'square', 0.05);
+    } else if (kind === 'lose') {
+      [233.08, 220, 207.65].forEach(function (f, i) { tone(ctx, t + i * 0.3, f, 0.27, 'sawtooth', 0.13, f * 0.97); });
+      tone(ctx, t + 0.9, 196, 0.8, 'sawtooth', 0.14, 150);
+    } else if (kind === 'wrong') {
+      tone(ctx, t, 196, 0.13, 'square', 0.1); tone(ctx, t + 0.14, 146.83, 0.22, 'square', 0.1);
+    } else if (kind === 'close') {
+      tone(ctx, t, 440, 0.12, 'triangle', 0.16); tone(ctx, t + 0.13, 392, 0.2, 'triangle', 0.16);
+    }
+  }
+  let hapticLabel = null;
+  function haptic(pattern) {
+    try {
+      if (navigator.vibrate) { navigator.vibrate(pattern); return; }
+      // iPhones have no vibration API; toggling a hidden switch control gives a tap on recent iOS
+      if (!hapticLabel) {
+        hapticLabel = document.createElement('label'); hapticLabel.setAttribute('aria-hidden', 'true'); hapticLabel.style.display = 'none';
+        const sw = document.createElement('input'); sw.type = 'checkbox'; sw.setAttribute('switch', ''); hapticLabel.appendChild(sw); document.body.appendChild(hapticLabel);
+      }
+      let at = 0;
+      pattern.forEach(function (ms, i) { if (i % 2 === 0) { setTimeout(function () { hapticLabel.click(); }, at); } at += ms + 40; });
+    } catch (e) {}
+  }
+  function feedback(kind, level) {
+    if (store.fx === false) return;
+    playFx(kind, level);
+    haptic(kind === 'win' ? [30, 50, 30, 50, 80] : kind === 'lose' ? [220, 90, 220] : kind === 'wrong' ? [140] : kind === 'close' ? [40, 70, 40] : [15]);
+  }
+  function pick(list, seed) { return list[seed % list.length]; }
+
   // ---------- game state ----------
   const $ = function (id) { return document.getElementById(id); };
   const G = { mode: store.mode, genre: store.genre, song: null, tries: [], done: false, won: false, track: null, phase: 'loading', seen: [], token: 0, picked: null };
@@ -340,14 +417,18 @@
     if (G.tries.some(function (t) { return t.id === id; })) { toast('You already tried that one'); return; }
     const v = judge(g);
     G.picked = null;
+    const last = G.tries.length + 1 >= MAX_TRIES;
+    if (v.k !== 'correct' && !last) feedback(v.k);
     addTry({ k: v.k, id: id, why: v.why || '' });
     if (v.k === 'close') toast(v.why + '. Wrong song.');
+    else if (v.k === 'wrong' && !G.done) toast(pick(REACT_WRONG, G.tries.length + id.length));
   }
-  function skip() { if (G.done || G.phase !== 'ready') return; G.picked = null; addTry({ k: 'skip' }); }
+  function skip() { if (G.done || G.phase !== 'ready') return; G.picked = null; if (G.tries.length + 1 < MAX_TRIES) feedback('skip'); addTry({ k: 'skip' }); }
 
   function finish(won) {
     G.done = true; G.won = won;
     const n = G.tries.length;
+    feedback(won ? 'win' : 'lose', n);
     if (G.mode === 'daily') {
       const st = store.stats.daily, d = today();
       st.played++;
@@ -470,7 +551,8 @@
     const kicker = G.won ? 'Sahi jawab. You got it in ' + fmt(STEPS[n - 1]) + (n === 1 ? ', on the first try.' : ', on try ' + n + '.') : 'Not this time. The song was:';
     const art = tr.art ? '<img class="result-art" src="' + esc(tr.art) + '" alt="" onerror="this.remove()">' : '';
     const again = G.mode === 'daily' ? 'Keep going in free play' : 'Next song';
-    p.innerHTML = '<div class="result"><p class="result-kicker ' + (G.won ? 'win' : 'loss') + '">' + kicker + '</p>' +
+    const react = G.won ? REACT_WIN[n - 1] : pick(REACT_LOSE, s.t.length);
+    p.innerHTML = '<div class="result"><p class="result-react">' + esc(react) + '</p><p class="result-kicker ' + (G.won ? 'win' : 'loss') + '">' + kicker + '</p>' +
       '<div class="result-song">' + art + '<div><h2 class="result-title">' + esc(s.t) + '</h2><p class="result-by">' + esc(s.a) + (s.f && s.f !== s.t ? '<br>' + esc(s.f) + ', ' + s.y : '<br>' + s.y) + '</p></div></div>' +
       '<div class="actions"><button class="btn ghost" type="button" id="share">Share result</button><button class="btn" type="button" id="again">' + again + '</button></div>' +
       '<p class="result-foot">' + (tr.link ? '<a href="' + esc(tr.link) + '" target="_blank" rel="noopener">Open in ' + esc(tr.from) + '</a>' : '<span></span>') +
@@ -601,6 +683,8 @@
   document.addEventListener('keydown', function (e) {
     if (e.code === 'Space' && !/INPUT|TEXTAREA|BUTTON/.test(document.activeElement.tagName) && !document.querySelector('dialog[open]')) { e.preventDefault(); $('play').click(); }
   });
+  const fxToggle = $('fxToggle');
+  if (fxToggle) { fxToggle.checked = store.fx !== false; fxToggle.addEventListener('change', function () { store.fx = fxToggle.checked; save(); if (store.fx) feedback('close'); }); }
   function openDlg(d) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
   $('btnHelp').onclick = function () { openDlg($('dlgHelp')); };
   $('btnStats').onclick = function () { renderStats(); openDlg($('dlgStats')); };
