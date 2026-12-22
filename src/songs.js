@@ -283,3 +283,6 @@ const CATALOGUE = {
     ['Sahiba', 'Aditya Rikhari', '', 2023]
   ]
 };
+
+/* Saved preview clip addresses, filled by opening the site with ?resolve (see README). Format: 'N|uuid|mzaf id' or a full URL. */
+const PREVIEWS = {};

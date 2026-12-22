@@ -14,14 +14,30 @@
   // ---------- catalogue ----------
   const SONGS = [];
   const POOLS = { mix: [] };
+  const BAKED = typeof PREVIEWS === 'object' && PREVIEWS ? PREVIEWS : {};
+  const USE_BAKED = Object.keys(BAKED).length > 50;   // once clips are baked in, only those songs are playable
+  function expand(code) {
+    if (!code) return '';
+    if (/^https:/.test(code)) return code;
+    const p = code.split('|');
+    return 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview' + p[0] + '/v4/' + p[1].slice(0, 2) + '/' + p[1].slice(2, 4) + '/' + p[1].slice(4, 6) + '/' + p[1] + '/mzaf_' + p[2] + '.plus.aac.p.m4a';
+  }
+  function compress(url) {
+    const m = /^https:\/\/audio-ssl\.itunes\.apple\.com\/itunes-assets\/AudioPreview(\d+)\/v4\/(\w\w)\/(\w\w)\/(\w\w)\/([0-9a-f-]{36})\/mzaf_(\d+)\.plus\.aac\.p\.m4a$/.exec(url);
+    return m && (m[2] + m[3] + m[4]) === m[5].slice(0, 6) ? m[1] + '|' + m[5] + '|' + m[6] : url;
+  }
   Object.keys(CATALOGUE).forEach(function (g) {
     POOLS[g] = [];
     CATALOGUE[g].forEach(function (row, i) {
       const s = { id: g + i, g: g, t: row[0], a: row[1], f: row[2], y: row[3] };
       s.artists = s.a.split(',').map(function (x) { return x.trim(); });
-      SONGS.push(s); POOLS[g].push(s); POOLS.mix.push(s);
+      s.p = expand(BAKED[s.id]);
+      SONGS.push(s);
+      if (!USE_BAKED || s.p) { POOLS[g].push(s); POOLS.mix.push(s); }
     });
   });
+  const DIAG = [];
+  function diag(msg) { DIAG.push(msg); if (DIAG.length > 6) DIAG.shift(); }
   const BY_ID = {};
   SONGS.forEach(function (s) { BY_ID[s.id] = s; });
 
@@ -148,14 +164,27 @@
       : [song.t + ' ' + song.f, song.t + ' ' + first, song.t];
     let unreachable = 0;
     for (const p of PROVIDERS) {
+      if (p.down && Date.now() - p.down < 60000) { unreachable++; continue; }
       for (const q of queries) {
         let list;
-        try { list = await p.search(q.replace(/[()?]/g, ' ')); } catch (e) { unreachable++; break; }
+        try { list = await p.search(q.replace(/[()?]/g, ' ')); } catch (e) { unreachable++; p.down = Date.now(); diag(p.name + ' search: ' + e.message); break; }
         const hit = pickBest(song, list);
-        if (hit) { const rec = { preview: hit.preview, link: hit.link, art: hit.art, from: p.name, ts: Date.now() }; store.cache[song.id] = rec; save(); return rec; }
+        if (hit) { const rec = { preview: hit.preview, link: hit.link, art: hit.art, from: p.name, ts: Date.now(), title: hit.title, artist: hit.artist }; store.cache[song.id] = rec; save(); return rec; }
       }
     }
     throw new Error(unreachable >= PROVIDERS.length ? 'offline' : 'nomatch');
+  }
+
+  function appleLink(song) { return 'https://music.apple.com/in/search?term=' + encodeURIComponent(song.t + ' ' + song.artists[0]); }
+  // Baked clip first (no search call, so it works on iPhones); live search only as a fallback.
+  async function cue(song) {
+    if (song.p && !song.pBad) {
+      try { await Player.load(song.p); return { preview: song.p, link: appleLink(song), from: 'Apple Music' }; }
+      catch (e) { song.pBad = true; diag('saved clip for ' + song.id + ': ' + e.message); }
+    }
+    const track = await resolveSong(song);
+    try { await Player.load(track.preview); } catch (e) { diag('clip for ' + song.id + ': ' + e.message); throw new Error('nomatch'); }
+    return track;
   }
 
   // ---------- audio ----------
@@ -177,17 +206,21 @@
         let peak = 0; for (let i = 0; i < lim; i += 16) { const v = Math.abs(ch[i]); if (v > peak) peak = v; }
         const gate = Math.max(0.02, peak * 0.08);
         for (let k = 0; k < lim; k++) { if (Math.abs(ch[k]) > gate) { this.offset = Math.max(0, k / this.buf.sampleRate - 0.005); break; } }
+        this.mode = 'buffer';
       } catch (e) {
         // preview host did not allow a direct download: fall back to a plain audio element
         this.buf = null;
         const el = new Audio(); el.preload = 'auto';
+        const why = e && e.message;
         await new Promise(function (ok, bad) {
-          const t = setTimeout(function () { bad(new Error('audio timeout')); }, 12000);
-          el.addEventListener('canplay', function () { clearTimeout(t); ok(); }, { once: true });
-          el.addEventListener('error', function () { clearTimeout(t); bad(new Error('audio error')); }, { once: true });
+          const t = setTimeout(ok, 2500);   // iOS loads nothing before the first tap: no error by now means go
+          const done = function () { clearTimeout(t); ok(); };
+          el.addEventListener('loadedmetadata', done, { once: true });
+          el.addEventListener('canplay', done, { once: true });
+          el.addEventListener('error', function () { clearTimeout(t); bad(new Error('audio error (' + why + ')')); }, { once: true });
           el.src = url; el.load();
         });
-        this.el = el;
+        this.el = el; this.mode = 'element';
       }
     },
     ready() { return !!(this.buf || this.el); },
@@ -195,6 +228,8 @@
       this.stop();
       const self = this;
       let t0 = 0, clock;
+      // iPhones mute Web Audio when the ringer switch is on silent unless the page asks for playback
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
       if (this.buf) {
         const ctx = this.ctx;
         if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) {} }
@@ -210,8 +245,11 @@
       } else if (this.el) {
         const el = this.el;
         try { el.currentTime = 0; } catch (e) {}
-        try { await el.play(); } catch (e) { return; }
-        t0 = performance.now(); clock = function () { return (performance.now() - t0) / 1000; };
+        try { await el.play(); } catch (e) { diag('play: ' + e.message); return; }
+        // wait until sound is actually moving, so buffering does not eat a short clip
+        await new Promise(function (ok) { const lim = Date.now() + 8000; (function w() { if (el.currentTime > 0.01 || Date.now() > lim || el.paused) ok(); else setTimeout(w, 15); })(); });
+        if (el.paused) return;
+        t0 = performance.now() - el.currentTime * 1000; clock = function () { return (performance.now() - t0) / 1000; };
         this.timer = setTimeout(function () { self.stop(); }, dur * 1000);
       } else return;
       this.playing = true; this.onstate(true);
@@ -257,9 +295,7 @@
     let offline = false;
     for (const song of candidates) {
       try {
-        const track = await resolveSong(song);
-        if (token !== G.token) return;
-        await Player.load(track.preview);
+        const track = await cue(song);
         if (token !== G.token) return;
         G.song = song; G.track = track; G.phase = 'ready';
         if (G.mode === 'free') { G.seen.push(song.id); if (G.seen.length > 60) G.seen.shift(); }
@@ -267,7 +303,7 @@
       } catch (e) {
         if (token !== G.token) return;
         delete store.cache[song.id];
-        if (e.message === 'offline') { offline = true; break; }
+        if (e.message === 'offline') offline = true;
       }
     }
     G.phase = offline ? 'offline' : 'nomatch';
@@ -406,11 +442,11 @@
     const p = $('panel');
     if (G.phase === 'loading') { p.innerHTML = ''; return; }
     if (G.phase === 'offline') {
-      p.innerHTML = '<div class="notice"><h2>Can\'t reach the song previews</h2><p>Dhun streams its clips from Apple and Deezer, and neither answered. This happens offline, behind a strict network filter, or inside an app preview that blocks outside audio. Open this page in a regular browser tab, then try again.</p><button class="btn" type="button" id="retry">Try again</button></div>';
+      p.innerHTML = '<div class="notice"><h2>Can\'t reach the song previews</h2><p>Dhun streams its clips from Apple and Deezer, and neither answered. This happens offline, behind a strict network filter, or inside an app preview that blocks outside audio. Open this page in a regular browser tab, then try again.</p><p class="fine-dark">' + esc(DIAG.join(' / ')) + '</p><button class="btn" type="button" id="retry">Try again</button></div>';
       $('retry').onclick = startRound; return;
     }
     if (G.phase === 'nomatch') {
-      p.innerHTML = '<div class="notice"><h2>No preview for these songs right now</h2><p>The preview service answered, but had no clip for this round\'s picks.</p><button class="btn" type="button" id="retry">Pick another song</button></div>';
+      p.innerHTML = '<div class="notice"><h2>No preview for these songs right now</h2><p>The preview service answered, but had no clip for this round\'s picks.</p><p class="fine-dark">' + esc(DIAG.join(' / ')) + '</p><button class="btn" type="button" id="retry">Pick another song</button></div>';
       $('retry').onclick = function () { if (G.mode === 'daily') { G.mode = 'free'; store.mode = 'free'; save(); } startRound(); }; return;
     }
     if (G.done) { renderResult(p); return; }
@@ -567,6 +603,50 @@
   });
 
   window.__dhun = { G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText };
+
+  // ---------- maintenance tools: ?resolve bakes clip addresses, ?verify checks them ----------
+  const tool = /[?&](resolve|verify)\b/.exec(location.search);
+  if (tool) {
+    document.body.innerHTML = '<pre id="out" style="white-space:pre-wrap;word-break:break-all;font:12px/1.35 monospace;padding:8px;margin:0"></pre>';
+    const out = $('out'), sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    const arg = function (k, d) { const m = new RegExp('[?&]' + k + '=(\\d+)').exec(location.search); return m ? +m[1] : d; };
+    const from = arg('from', 0), to = arg('to', SONGS.length), list = SONGS.slice(from, to);
+    if (tool[1] === 'resolve') (async function () {
+      let okN = 0; const miss = [];
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i]; document.title = 'R ' + (i + 1) + '/' + list.length;
+        const first = s.artists[0];
+        const qs = (s.g === 'indie' || !s.f || s.f === s.t) ? [s.t + ' ' + first, s.t] : [s.t + ' ' + s.f, s.t + ' ' + first, s.t];
+        let hit = null;
+        for (const q of qs) {
+          let res = null;
+          for (let tryN = 0; tryN < 4 && !res; tryN++) {
+            try { res = await PROVIDERS[0].search(q.replace(/[()?]/g, ' ')); } catch (e) { await sleep(25000); }
+            await sleep(3100);
+          }
+          if (res) hit = pickBest(s, res);
+          if (hit) break;
+        }
+        if (hit) { okN++; out.textContent += s.id + ":'" + compress(hit.preview) + "',//" + String(hit.title).slice(0, 30) + '~' + String(hit.artist).slice(0, 16) + '\n'; }
+        else miss.push(s.id + ' ' + s.t);
+      }
+      out.textContent += 'DONE ' + okN + ' ok, missing: ' + miss.join('; ') + '\n'; document.title = 'R DONE';
+    })();
+    else (async function () {
+      const withP = list.filter(function (s) { return s.p; }), bad = []; let n = 0;
+      try { const r = await fetch(withP[0].p); const b = await r.arrayBuffer(); out.textContent += 'cors fetch ok ' + b.byteLength + '\n'; } catch (e) { out.textContent += 'cors fetch FAIL ' + e.message + '\n'; }
+      const q = withP.slice();
+      await Promise.all([0, 1, 2, 3, 4, 5].map(async function () {
+        while (q.length) {
+          const s = q.shift();
+          const ok = await new Promise(function (res) { const a = new Audio(); const t = setTimeout(function () { res(false); }, 15000); a.onloadedmetadata = function () { clearTimeout(t); res(a.duration > 5); }; a.onerror = function () { clearTimeout(t); res(false); }; a.preload = 'metadata'; a.src = s.p; });
+          if (!ok) bad.push(s.id); document.title = 'V ' + (++n) + '/' + withP.length;
+        }
+      }));
+      out.textContent += 'DONE checked ' + withP.length + ', bad: ' + bad.join(' ') + '\n'; document.title = 'V DONE';
+    })();
+    return;
+  }
 
   startRound();
   if (!store.help) { store.help = true; save(); openDlg($('dlgHelp')); }
