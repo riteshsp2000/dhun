@@ -1,0 +1,6 @@
+{
+  "correct_fast": ["7-crore.mp3", "itni-khushi.mp3", "miracle-miracle.mp3"],
+  "correct": ["sahi-jawab.mp3"],
+  "wrong": ["ma-ka-bhosda-aag.mp3", "khopdi-tod.mp3", "tumse-na-ho-payega.mp3", "utha-le-re-baba.mp3", "kehna-kya-chahte-ho.mp3"],
+  "out_of_tries": ["gajab-bezzati.mp3", "ye-dukh-kaahe.mp3"]
+}

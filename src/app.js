@@ -283,18 +283,36 @@
   ];
   const REACT_LOSE = ['Arre yaar. Yeh toh har shaadi mein bajta hai.', 'Gaya haath se. Kal phir aana.', 'Playlist update karne ka time aa gaya.'];
   const REACT_WRONG = ['Galat jawab.', 'Nahi re.', 'Yeh nahi tha, boss.', 'Kaan saaf karo, phir try karo.'];
-  // Drop your own clips into a sounds/ folder beside index.html to replace the built-in effects.
-  const CLIPS = {};
-  ['win-1', 'win-2', 'win-3', 'win-4', 'win-5', 'win-6', 'lose', 'wrong', 'close'].forEach(function (name) {
-    fetch('sounds/' + name + '.mp3').then(function (r) {
-      if (!r.ok || !/audio|octet/.test(r.headers.get('content-type') || '')) return null;
-      return r.arrayBuffer();
-    }).then(function (data) {
-      if (!data) return;
-      const ctx = fxCtx(); if (!ctx) return;
-      ctx.decodeAudioData(data, function (buf) { CLIPS[name] = buf; }, function () {});
-    }).catch(function () {});
-  });
+  // Clip buckets. sounds/sounds.json lists the files in each bucket; one is picked at random each time.
+  // A file that is listed but missing is skipped, and an empty bucket falls back to the built-in effect.
+  const BUCKETS = { correct_fast: [], correct: [], wrong: [], out_of_tries: [] };
+  const lastClip = {};
+  fetch('sounds/sounds.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (cfg) {
+    if (!cfg) return;
+    Object.keys(BUCKETS).forEach(function (bucket) {
+      (Array.isArray(cfg[bucket]) ? cfg[bucket] : []).forEach(function (file) {
+        if (typeof file !== 'string' || !/^[\w .-]+\.(mp3|m4a|wav|ogg)$/i.test(file)) return;
+        fetch('sounds/' + encodeURIComponent(file)).then(function (r) {
+          return r.ok && /audio|octet/.test(r.headers.get('content-type') || '') ? r.arrayBuffer() : null;
+        }).then(function (data) {
+          const ctx = data && fxCtx(); if (!ctx) return;
+          ctx.decodeAudioData(data, function (buf) { BUCKETS[bucket].push({ name: file, buf: buf }); }, function () {});
+        }).catch(function () {});
+      });
+    });
+  }).catch(function () {});
+  function pickClip(kind, level) {
+    let bucket = kind === 'win' ? (level <= 2 ? 'correct_fast' : 'correct') : kind === 'lose' ? 'out_of_tries' : (kind === 'wrong' || kind === 'close') ? 'wrong' : null;
+    if (!bucket) return null;
+    if (bucket === 'correct_fast' && !BUCKETS.correct_fast.length) bucket = 'correct';
+    const list = BUCKETS[bucket];
+    if (!list.length) return null;
+    let c = list[Math.floor(Math.random() * list.length)];
+    if (list.length > 1 && c.name === lastClip[bucket]) c = list[(list.indexOf(c) + 1) % list.length];   // never the same clip twice running
+    lastClip[bucket] = c.name;
+    window.__dhun.fxPlayed = bucket + ':' + c.name;
+    return c.buf;
+  }
   function fxCtx() {
     try { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; if (!Player.ctx) Player.ctx = new AC(); return Player.ctx; } catch (e) { return null; }
   }
@@ -312,8 +330,8 @@
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
     if (ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
     stopFx();
-    const clip = CLIPS[kind === 'win' ? 'win-' + level : kind] || (kind === 'close' ? CLIPS.wrong : null);
-    if (clip) { const src = ctx.createBufferSource(); src.buffer = clip; src.connect(ctx.destination); src.start(); fxNode = src; window.__dhun.fxPlayed = kind + ':clip'; return; }
+    const clip = pickClip(kind, level);
+    if (clip) { const src = ctx.createBufferSource(); src.buffer = clip; src.connect(ctx.destination); src.start(); fxNode = src; return; }
     const t = ctx.currentTime + 0.03;
     if (kind === 'win') {
       // the faster the guess, the longer the fanfare
@@ -412,7 +430,7 @@
     Player.stop();
     G.tries.push(t);
     if (t.k === 'correct') finish(true);
-    else if (G.tries.length >= MAX_TRIES) finish(false, t.k !== 'skip');
+    else if (G.tries.length >= MAX_TRIES) finish(false);
     else { persistDaily(); render(); }
   }
   function guess(id) {
@@ -421,17 +439,17 @@
     if (G.tries.some(function (t) { return t.id === id; })) { toast('You already tried that one'); return; }
     const v = judge(g);
     G.picked = null;
-    if (v.k !== 'correct') feedback(v.k);
+    if (v.k !== 'correct' && G.tries.length + 1 < MAX_TRIES) feedback(v.k);
     addTry({ k: v.k, id: id, why: v.why || '' });
     if (v.k === 'close') toast(v.why + '. Wrong song.');
     else if (v.k === 'wrong' && !G.done) toast(pick(REACT_WRONG, G.tries.length + id.length));
   }
   function skip() { if (G.done || G.phase !== 'ready') return; G.picked = null; if (G.tries.length + 1 < MAX_TRIES) feedback('skip'); addTry({ k: 'skip' }); }
 
-  function finish(won, quiet) {
+  function finish(won) {
     G.done = true; G.won = won;
     const n = G.tries.length;
-    if (!quiet) feedback(won ? 'win' : 'lose', n);   // a final wrong guess has already had its sound
+    feedback(won ? 'win' : 'lose', n);
     if (G.mode === 'daily') {
       const st = store.stats.daily, d = today();
       st.played++;
@@ -696,7 +714,7 @@
     d.addEventListener('click', function (e) { if (e.target === d || e.target.hasAttribute('data-close')) { if (d.close) d.close(); else d.removeAttribute('open'); } });
   });
 
-  Object.assign(window.__dhun, { clips: CLIPS, G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText });
+  Object.assign(window.__dhun, { buckets: BUCKETS, G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText });
 
   // ---------- maintenance tools: ?resolve bakes clip addresses, ?verify checks them ----------
   const tool = /[?&](resolve|verify)\b/.exec(location.search);

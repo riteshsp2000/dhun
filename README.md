@@ -24,12 +24,21 @@ To refresh or add clips, open the live site in a desktop browser:
 
 ## Sounds, vibration and reaction lines
 
-Right and wrong guesses play a built-in effect and vibrate (toggle it under How to play). The effects are synthesised in the browser, so there are no audio files to ship.
+Guesses play a sound and vibrate (toggle it under How to play). With no clips, the game uses built-in synthesised effects.
 
-To use your own clips instead, add a `sounds/` folder beside `index.html` with any of these mp3 files. Whichever exist replace the built-in effect for that moment:
+### Clip buckets
 
-- `win-1.mp3` to `win-6.mp3`: named the song from the 0.1s, 0.5s, 1s, 3s, 7s or 15s clip
-- `lose.mp3`: ran out of tries
-- `wrong.mp3`, `close.mp3`: a wrong guess, or a wrong song by the right singer or film
+`sounds/sounds.json` decides which clips play when. Each bucket is a list of file names in the `sounds/` folder, and the game picks one at random each time (never the same one twice running):
+
+| Bucket | Plays when |
+| --- | --- |
+| `correct_fast` | the song is named on the 1st or 2nd try |
+| `correct` | the song is named on the 3rd to 6th try |
+| `wrong` | a wrong guess, including right singer or film but wrong song |
+| `out_of_tries` | the round ends without the song being named |
+
+To add a clip: upload the audio file (mp3, m4a, wav or ogg; letters, digits, spaces, dots and dashes in the name) to `sounds/`, then add its file name to a bucket in `sounds/sounds.json`. No rebuild is needed. The same file can sit in more than one bucket.
+
+A file that is listed but not uploaded yet is skipped. An empty bucket falls back to the built-in effect, and an empty `correct_fast` borrows from `correct`.
 
 The lines shown on the result card live in `REACT_WIN`, `REACT_LOSE` and `REACT_WRONG` at the top of the feedback section in `src/app.js`.

@@ -8,7 +8,7 @@ const ALL = []; for (const g in CATALOGUE) CATALOGUE[g].forEach(r => ALL.push({ 
 const low = s => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 const server = http.createServer((req, res) => {
-  if (req.url.startsWith('/sounds/')) { const f = path.join(ROOT, req.url.split('?')[0]); if (fs.existsSync(f)) { res.setHeader('content-type', 'audio/mpeg'); return res.end(fs.readFileSync(f)); } res.statusCode = 404; return res.end('no'); }
+  if (req.url.startsWith('/sounds/')) { const f = path.join(ROOT, req.url.split('?')[0]); if (fs.existsSync(f)) { res.setHeader('content-type', f.endsWith('.json') ? 'application/json' : 'audio/mpeg'); return res.end(fs.readFileSync(f)); } res.statusCode = 404; return res.end('no'); }
   res.setHeader('content-type', 'text/html; charset=utf-8'); res.end(fs.readFileSync(path.join(ROOT, 'index.html')));
 });
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
@@ -101,7 +101,7 @@ async function makePage(browser, opts = {}) {
   await shot(page, '03-suggest');
   ok(await guess(picks.wrong) === picks.wrong, 'search finds exact title first');
   ok(await page.locator('#tries li.wrong').count() === 1, 'wrong guess marked');
-  ok(await page.evaluate(() => new Promise(r => setTimeout(() => r(!!window.__dhun.clips.wrong && window.__dhun.fxPlayed === 'wrong:clip'), 300))), 'wrong guess plays the custom wrong clip');
+  ok(await page.evaluate(() => new Promise(r => setTimeout(() => r(window.__dhun.buckets.wrong.length === 1 && window.__dhun.fxPlayed === 'wrong:ma-ka-bhosda-aag.mp3'), 300))), 'wrong guess plays a clip from the wrong bucket; listed-but-missing files are skipped');
   if (picks.close) { await guess(picks.close); ok(await page.locator('#tries li.close').count() === 1, 'same-singer or same-film guess marked close'); }
   else await page.click('#skip');
   ok((await page.locator('#hints .hint').count()) === 1, 'era hint shows after three misses');
