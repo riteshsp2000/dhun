@@ -99,7 +99,7 @@ async function makePage(browser, opts = {}) {
   await shot(page, '03-suggest');
   ok(await guess(picks.wrong) === picks.wrong, 'search finds exact title first');
   ok(await page.locator('#tries li.wrong').count() === 1, 'wrong guess marked');
-  ok(await page.evaluate(() => new Promise(r => setTimeout(() => r(window.__dhun.buckets.wrong.length === 1 && window.__dhun.fxPlayed === 'wrong:ma-ka-bhosda-aag.mp3'), 300))), 'wrong guess plays a clip from the wrong bucket; listed-but-missing files are skipped');
+  ok(await page.evaluate(() => new Promise(r => setTimeout(() => r(window.__dhun.buckets.wrong.length === 5 && window.__dhun.buckets.correct_fast.length === 3 && window.__dhun.buckets.out_of_tries.length === 2 && window.__dhun.buckets.correct.length === 0 && /^wrong:/.test(window.__dhun.fxPlayed)), 300))), 'wrong guess plays a clip from the wrong bucket; listed-but-missing files are skipped');
   if (picks.close) { await guess(picks.close); ok(await page.locator('#tries li.close').count() === 1, 'same-singer or same-film guess marked close'); }
   else await page.click('#skip');
   ok((await page.locator('#hints .hint').count()) === 1, 'era hint shows after three misses');
