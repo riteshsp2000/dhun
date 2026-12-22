@@ -1027,39 +1027,39 @@ naya71:'211|0e5fa4f9-c67b-31f1-1d1e-4c3e0f86e233|z36teuzpzzt5py',//Sajni~Arijit 
   }
 
   // ---------- audio ----------
-  // One AudioContext for clips and effects. Phones put it to sleep when the page is backgrounded or a call
-  // comes in, and it can come back "running" but silent, so every tap goes through wakeAudio().
-  let audioStale = false;
-  document.addEventListener('visibilitychange', function () { if (document.hidden) audioStale = true; });
-  window.addEventListener('pageshow', function (e) { if (e.persisted) audioStale = true; });
-  window.addEventListener('focus', function () { const c = Player.ctx; if (c && c.state !== 'running') audioStale = true; });
-  function fxCtx() {
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
-      if (!Player.ctx || Player.ctx.state === 'closed') Player.ctx = new AC();
-      return Player.ctx;
-    } catch (e) { return null; }
+  // All sound goes out through plain <audio> elements fed with in-memory WAV or MP3 data. iPhones silence the
+  // Web Audio API when the page is backgrounded or the ringer is off, and it does not always come back; media
+  // elements started from a tap do not have that problem. Web Audio is only used offline, to decode and render.
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  let decoder = null;
+  function decodeCtx() { if (!decoder && OAC) { try { decoder = new OAC(2, 2, 44100); } catch (e) {} } return decoder; }
+  const LEAD = 0.06, TAIL = 0.05;   // silence around every clip so the phone's audio start-up never eats the sound
+  function wavUrl(chans, rate, from, count) {
+    const n = chans.length, lead = Math.round(rate * LEAD), tail = Math.round(rate * TAIL), total = lead + count + tail;
+    const bytes = new ArrayBuffer(44 + total * n * 2), v = new DataView(bytes);
+    const str = function (o, t) { for (let k = 0; k < t.length; k++) v.setUint8(o + k, t.charCodeAt(k)); };
+    str(0, 'RIFF'); v.setUint32(4, 36 + total * n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, n, true); v.setUint32(24, rate, true); v.setUint32(28, rate * n * 2, true);
+    v.setUint16(32, n * 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, total * n * 2, true);
+    const out = new Int16Array(bytes, 44, total * n);
+    const fin = Math.min(Math.floor(rate * 0.004), count >> 1), fout = Math.min(Math.floor(rate * 0.012), count >> 1);   // short fades so cuts do not click
+    for (let c = 0; c < n; c++) {
+      const ch = chans[c];
+      for (let k = 0, o = lead * n + c; k < count; k++, o += n) {
+        let x = ch[from + k] || 0;
+        if (k < fin) x *= k / fin; else if (k >= count - fout) x *= (count - 1 - k) / fout;
+        out[o] = x < -1 ? -32767 : x > 1 ? 32767 : x * 32767;
+      }
+    }
+    return URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
   }
-  function within(promise, ms) { return Promise.race([promise, new Promise(function (r) { setTimeout(function () { r('timeout'); }, ms); })]); }
-  async function wakeAudio() {
-    let ctx = fxCtx(); if (!ctx) return null;
-    // iPhones mute Web Audio when the ringer switch is on silent unless the page asks for playback
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
-    if (ctx.state === 'running' && !audioStale) return ctx;
-    const stale = audioStale; audioStale = false;
-    try {
-      // these calls start inside the tap, which is what the browser needs to let sound through
-      const job = (stale && ctx.state === 'running') ? ctx.suspend().then(function () { return ctx.resume(); }) : ctx.resume();
-      await within(job, 700);
-    } catch (e) {}
-    if (ctx.state === 'running') return ctx;
-    // the old context will not wake: replace it (decoded audio carries over)
-    diag('audio context ' + ctx.state + ', rebuilt');
-    try { ctx.close(); } catch (e) {}
-    Player.ctx = null; ctx = fxCtx(); if (!ctx) return null;
-    try { await within(ctx.resume(), 700); } catch (e) {}
-    return ctx;
+  let clipEl = null, fxEl = null;
+  function audioEl(which) {
+    const make = function () { const a = new Audio(); a.preload = 'auto'; a.setAttribute('playsinline', ''); return a; };
+    if (which === 'clip') return clipEl || (clipEl = make());
+    return fxEl || (fxEl = make());
   }
+  function setSrc(a, url) { if (a._url !== url) { a.src = url; a._url = url; } else { try { a.currentTime = 0; } catch (e) {} } }
 
   // Preview audio is fetched and decoded once, then kept so later rounds start instantly.
   const BYTES = new Map(), DECODED = new Map();
@@ -1074,7 +1074,7 @@ naya71:'211|0e5fa4f9-c67b-31f1-1d1e-4c3e0f86e233|z36teuzpzzt5py',//Sajni~Arijit 
   function getDecoded(url) {
     if (!DECODED.has(url)) {
       const p = getBytes(url).then(function (data) {
-        const ctx = fxCtx(); if (!ctx) throw new Error('no web audio');
+        const ctx = decodeCtx(); if (!ctx) throw new Error('no web audio');
         return new Promise(function (ok, bad) { const d = ctx.decodeAudioData(data.slice(0), ok, bad); if (d && d.catch) d.catch(bad); });
       }).then(function (buf) {
         // start at the first audible sample so a 0.1s clip is never silence
@@ -1090,14 +1090,15 @@ naya71:'211|0e5fa4f9-c67b-31f1-1d1e-4c3e0f86e233|z36teuzpzzt5py',//Sajni~Arijit 
   }
 
   const Player = {
-    ctx: null, buf: null, el: null, offset: 0, node: null, timer: 0, raf: 0, playing: false, onstate: function () {}, ontick: function () {},
+    buf: null, el: null, a: null, offset: 0, urls: {}, timer: 0, raf: 0, turn: 0, playing: false, onstate: function () {}, ontick: function () {},
     async load(url) {
       this.stop(); this.buf = null; this.el = null; this.offset = 0;
+      Object.keys(this.urls).forEach(function (k) { URL.revokeObjectURL(Player.urls[k]); }); this.urls = {};
       try {
         const d = await getDecoded(url);
         this.buf = d.buf; this.offset = d.offset; this.mode = 'buffer';
       } catch (e) {
-        // preview host did not allow a direct download: fall back to a plain audio element
+        // preview could not be downloaded and decoded here: fall back to streaming it in a plain audio element
         this.buf = null;
         const el = new Audio(); el.preload = 'auto';
         const why = e && e.message;
@@ -1113,46 +1114,54 @@ naya71:'211|0e5fa4f9-c67b-31f1-1d1e-4c3e0f86e233|z36teuzpzzt5py',//Sajni~Arijit 
       }
     },
     ready() { return !!(this.buf || this.el); },
-    async play(dur) {
+    // An exact-length WAV for this clip length, built once per song and length.
+    clipUrl(dur) {
+      const key = String(dur);
+      if (!this.urls[key]) {
+        const b = this.buf, chans = []; for (let c = 0; c < Math.min(2, b.numberOfChannels); c++) chans.push(b.getChannelData(c));
+        const from = Math.floor(this.offset * b.sampleRate), count = Math.max(1, Math.min(Math.round(dur * b.sampleRate), b.length - from));
+        this.urls[key] = wavUrl(chans, b.sampleRate, from, count);
+      }
+      return this.urls[key];
+    },
+    prepare(dur) { if (this.buf) { try { this.clipUrl(Math.min(dur, this.buf.duration - this.offset)); } catch (e) {} } },
+    play(dur) {
       this.stop();
-      const self = this;
-      let t0 = 0, clock;
-      const turn = this.turn;
+      const self = this, turn = this.turn;
       if (this.buf) {
-        const ctx = await wakeAudio();
-        if (!ctx || turn !== this.turn) return;
         dur = Math.min(dur, this.buf.duration - this.offset);
-        const src = ctx.createBufferSource(), gain = ctx.createGain();
-        src.buffer = this.buf; src.connect(gain); gain.connect(ctx.destination);
-        const now = ctx.currentTime + 0.02;
-        gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(1, now + 0.004);
-        if (dur > 0.06) { gain.gain.setValueAtTime(1, now + dur - 0.01); gain.gain.linearRampToValueAtTime(0, now + dur); }
-        src.start(now, this.offset, dur);
-        src.onended = function () { if (self.node === src) self.stop(); };
-        this.node = src; t0 = now; clock = function () { return ctx.currentTime - t0; };
-        // if the context clock is not moving, sound is not coming out: flag it so the next tap rebuilds audio
-        const wall = performance.now();
-        this.watch = setTimeout(function () {
-          if (self.node === src && ctx.currentTime - t0 < 0.02 && performance.now() - wall > 500) { audioStale = true; diag('audio clock stuck'); self.stop(); toast('Sound was asleep. Tap play again.'); }
-        }, 650);
+        const a = audioEl('clip');
+        setSrc(a, this.clipUrl(dur));
+        this.a = a;
+        const tick = function () { if (!self.playing || turn !== self.turn) return; self.ontick(Math.max(0, Math.min(dur, a.currentTime - LEAD)), dur); self.raf = requestAnimationFrame(tick); };
+        a.onplaying = function () { if (turn !== self.turn || self.playing) return; self.playing = true; self.onstate(true); tick(); };
+        a.onended = function () { if (turn === self.turn) self.stop(); };
+        const p = a.play();   // called straight from the tap, with nothing awaited first
+        if (p && p.catch) p.catch(function (e) {
+          if (turn !== self.turn) return;
+          diag('play: ' + (e && e.name)); clipEl = null; self.stop(); toast('Sound did not start. Tap play again.');
+        });
+        this.timer = setTimeout(function () { if (turn === self.turn) self.stop(); }, (dur + 4) * 1000);
       } else if (this.el) {
         const el = this.el;
-        try { el.currentTime = 0; } catch (e) {}
-        try { await el.play(); } catch (e) { diag('play: ' + e.message); return; }
-        // wait until sound is actually moving, so buffering does not eat a short clip
-        await new Promise(function (ok) { const lim = Date.now() + 8000; (function w() { if (el.currentTime > 0.01 || Date.now() > lim || el.paused) ok(); else setTimeout(w, 15); })(); });
-        if (el.paused) return;
-        t0 = performance.now() - el.currentTime * 1000; clock = function () { return (performance.now() - t0) / 1000; };
-        this.timer = setTimeout(function () { self.stop(); }, dur * 1000);
-      } else return;
-      this.playing = true; this.onstate(true);
-      (function tick() { if (!self.playing) return; self.ontick(Math.max(0, Math.min(dur, clock())), dur); self.raf = requestAnimationFrame(tick); })();
+        (async function () {
+          try { el.currentTime = 0; } catch (e) {}
+          try { await el.play(); } catch (e) { diag('play: ' + e.message); return; }
+          // wait until sound is actually moving, so buffering does not eat a short clip
+          await new Promise(function (ok) { const lim = Date.now() + 8000; (function w() { if (el.currentTime > 0.01 || Date.now() > lim || el.paused) ok(); else setTimeout(w, 15); })(); });
+          if (el.paused || turn !== self.turn) return;
+          const t0 = performance.now() - el.currentTime * 1000;
+          self.timer = setTimeout(function () { self.stop(); }, dur * 1000);
+          self.playing = true; self.onstate(true);
+          (function tick() { if (!self.playing) return; self.ontick(Math.max(0, Math.min(dur, (performance.now() - t0) / 1000)), dur); self.raf = requestAnimationFrame(tick); })();
+        })();
+      }
     },
     stop() {
-      if (this.node) { const n = this.node; this.node = null; try { n.onended = null; n.stop(); } catch (e) {} }
+      this.turn++;
+      if (this.a) { const a = this.a; this.a = null; a.onplaying = a.onended = null; try { a.pause(); } catch (e) {} }
       if (this.el) { try { this.el.pause(); } catch (e) {} }
-      clearTimeout(this.timer); clearTimeout(this.watch); cancelAnimationFrame(this.raf);
-      this.turn = (this.turn || 0) + 1;
+      clearTimeout(this.timer); cancelAnimationFrame(this.raf);
       if (this.playing) { this.playing = false; this.onstate(false); }
     },
     length() { return this.buf ? this.buf.duration - this.offset : (this.el && isFinite(this.el.duration) ? this.el.duration : 30); }
@@ -1172,7 +1181,7 @@ naya71:'211|0e5fa4f9-c67b-31f1-1d1e-4c3e0f86e233|z36teuzpzzt5py',//Sajni~Arijit 
   const REACT_LOSE = ['Arre yaar. Yeh toh har shaadi mein bajta hai.', 'Gaya haath se. Kal phir aana.', 'Playlist update karne ka time aa gaya.'];
   const REACT_WRONG = ['Galat jawab.', 'Nahi re.', 'Yeh nahi tha, boss.', 'Kaan saaf karo, phir try karo.'];
   // Clip buckets. sounds/sounds.json lists the files in each bucket; one is picked at random each time.
-  // A file that is listed but missing is skipped, and an empty bucket falls back to the built-in effect.
+  // A file that is listed but missing is skipped, and an empty bucket falls back to the built-in tune.
   const BUCKETS = { correct_fast: [], correct: [], wrong: [], out_of_tries: [] };
   const lastClip = {};
   fetch('sounds/sounds.json', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (cfg) {
@@ -1181,10 +1190,9 @@ naya71:'211|0e5fa4f9-c67b-31f1-1d1e-4c3e0f86e233|z36teuzpzzt5py',//Sajni~Arijit 
       (Array.isArray(cfg[bucket]) ? cfg[bucket] : []).forEach(function (file) {
         if (typeof file !== 'string' || !/^[\w .-]+\.(mp3|m4a|wav|ogg)$/i.test(file)) return;
         fetch('sounds/' + encodeURIComponent(file)).then(function (r) {
-          return r.ok && /audio|octet/.test(r.headers.get('content-type') || '') ? r.arrayBuffer() : null;
-        }).then(function (data) {
-          const ctx = data && fxCtx(); if (!ctx) return;
-          ctx.decodeAudioData(data, function (buf) { BUCKETS[bucket].push({ name: file, buf: buf }); }, function () {});
+          return r.ok && /audio|octet/.test(r.headers.get('content-type') || '') ? r.blob() : null;
+        }).then(function (blob) {
+          if (blob) BUCKETS[bucket].push({ name: file, url: URL.createObjectURL(blob) });
         }).catch(function () {});
       });
     });
@@ -1199,8 +1207,9 @@ naya71:'211|0e5fa4f9-c67b-31f1-1d1e-4c3e0f86e233|z36teuzpzzt5py',//Sajni~Arijit 
     if (list.length > 1 && c.name === lastClip[bucket]) c = list[(list.indexOf(c) + 1) % list.length];   // never the same clip twice running
     lastClip[bucket] = c.name;
     window.__dhun.fxPlayed = bucket + ':' + c.name;
-    return c.buf;
+    return c.url;
   }
+  // Built-in tunes, rendered once into small WAVs when the page loads.
   function tone(ctx, t, freq, dur, type, vol, slideTo) {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
@@ -1208,14 +1217,7 @@ naya71:'211|0e5fa4f9-c67b-31f1-1d1e-4c3e0f86e233|z36teuzpzzt5py',//Sajni~Arijit 
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur + 0.03);
   }
-  let fxNode = null;
-  function stopFx() { if (fxNode) { try { fxNode.stop(); } catch (e) {} fxNode = null; } }
-  async function playFx(kind, level) {
-    const ctx = await wakeAudio(); if (!ctx) return;
-    stopFx();
-    const clip = store.memes === false ? null : pickClip(kind, level);
-    if (clip) { const src = ctx.createBufferSource(); src.buffer = clip; src.connect(ctx.destination); src.start(); fxNode = src; return; }
-    const t = ctx.currentTime + 0.03;
+  function scoreTune(ctx, t, kind, level) {
     if (kind === 'win') {
       // the faster the guess, the longer the fanfare
       const scale = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568, 2093], n = Math.max(3, 9 - level);
@@ -1231,6 +1233,29 @@ naya71:'211|0e5fa4f9-c67b-31f1-1d1e-4c3e0f86e233|z36teuzpzzt5py',//Sajni~Arijit 
     } else if (kind === 'close') {
       tone(ctx, t, 440, 0.12, 'triangle', 0.16); tone(ctx, t + 0.13, 392, 0.2, 'triangle', 0.16);
     }
+  }
+  const TUNES = {};
+  function renderTune(name, kind, level) {
+    if (!OAC) return;
+    const rate = 44100, secs = kind === 'win' ? 2.2 : kind === 'lose' ? 1.9 : 0.5;
+    let ctx; try { ctx = new OAC(1, Math.ceil(rate * secs), rate); } catch (e) { return; }
+    scoreTune(ctx, 0.01, kind, level);
+    const done = function (buf) { if (!TUNES[name] && buf) TUNES[name] = wavUrl([buf.getChannelData(0)], rate, 0, buf.length); };
+    ctx.oncomplete = function (e) { done(e.renderedBuffer); };
+    try { const p = ctx.startRendering(); if (p && p.then) p.then(done, function () {}); } catch (e) {}
+  }
+  setTimeout(function () {
+    for (let l = 1; l <= 6; l++) renderTune('win-' + l, 'win', l);
+    renderTune('lose', 'lose'); renderTune('wrong', 'wrong'); renderTune('close', 'close');
+  }, 200);
+  function stopFx() { if (fxEl) { try { fxEl.pause(); } catch (e) {} } }
+  function playFx(kind, level) {
+    const url = (store.memes === false ? null : pickClip(kind, level)) || TUNES[kind === 'win' ? 'win-' + level : kind];
+    if (!url) return;
+    stopFx();
+    const a = audioEl('fx'); setSrc(a, url);
+    const p = a.play();   // straight from the tap that made the guess
+    if (p && p.catch) p.catch(function (e) { diag('effect: ' + (e && e.name)); fxEl = null; });
   }
   let hapticLabel = null;
   function haptic(pattern) {
@@ -1503,7 +1528,12 @@ naya71:'211|0e5fa4f9-c67b-31f1-1d1e-4c3e0f86e233|z36teuzpzzt5py',//Sajni~Arijit 
     }
   }
 
-  function render() { renderPickers(); renderTape(); renderPlay(); renderHints(); renderPanel(); renderTries(); paintProgress(0); }
+  let prepTimer = 0;
+  function render() {
+    renderPickers(); renderTape(); renderPlay(); renderHints(); renderPanel(); renderTries(); paintProgress(0);
+    clearTimeout(prepTimer);
+    if (G.phase === 'ready') prepTimer = setTimeout(function () { Player.prepare(G.done ? Player.length() : clipLen()); }, 30);
+  }
 
   // ---------- search box ----------
   const INDEX = SONGS.map(function (s) {
@@ -1633,7 +1663,7 @@ naya71:'211|0e5fa4f9-c67b-31f1-1d1e-4c3e0f86e233|z36teuzpzzt5py',//Sajni~Arijit 
     d.addEventListener('click', function (e) { if (e.target === d || e.target.hasAttribute('data-close')) { if (d.close) d.close(); else d.removeAttribute('open'); } });
   });
 
-  Object.assign(window.__dhun, { buckets: BUCKETS, decoded: DECODED, bytes: BYTES, queue: QUEUE, store: function () { return store; }, G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText });
+  Object.assign(window.__dhun, { tunes: TUNES, buckets: BUCKETS, decoded: DECODED, bytes: BYTES, queue: QUEUE, store: function () { return store; }, G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText });
 
   // ---------- maintenance tools: ?resolve bakes clip addresses, ?verify checks them ----------
   const tool = /[?&](resolve|verify)\b/.exec(location.search);

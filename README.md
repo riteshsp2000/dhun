@@ -46,3 +46,7 @@ The lines shown on the result card live in `REACT_WIN`, `REACT_LOSE` and `REACT_
 ## Loading
 
 A round's whole 30-second preview is downloaded and decoded when the round is cued, so skipping to a longer clip never waits on the network. In free play the next song is decoded and the two after it are downloaded while you play, and one song for each other genre is downloaded in the background (skipped when the browser asks to save data).
+
+## How sound is played
+
+Every sound goes out through a plain `<audio>` element started directly from a tap. Song clips are cut to the exact length (0.1s, 0.5s and so on) as small in-memory WAV files, and the built-in tunes are rendered to WAV once at load. The Web Audio API is used only offline, for decoding and rendering, because iPhones silence a live Web Audio context when the page is backgrounded and do not always bring it back.

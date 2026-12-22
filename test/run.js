@@ -71,10 +71,8 @@ async function makePage(browser, opts = {}) {
   await shot(page, '02-start');
   // play a clip and see it stop by itself
   await page.click('#play');
-  await page.waitForTimeout(60);
-  const wasPlaying = await page.evaluate(() => document.getElementById('tape').classList.contains('is-playing'));
-  await page.waitForTimeout(500);
-  const stopped = await page.evaluate(() => !document.getElementById('tape').classList.contains('is-playing'));
+  const wasPlaying = await page.waitForFunction(() => document.getElementById('tape').classList.contains('is-playing'), null, { timeout: 2000 }).then(() => true, () => false);
+  const stopped = await page.waitForFunction(() => !document.getElementById('tape').classList.contains('is-playing'), null, { timeout: 2000 }).then(() => true, () => false);
   ok(wasPlaying && stopped, '0.1s clip plays then stops on its own');
   const mode = await page.evaluate(() => ({ buf: !!document.querySelector('#play') && true }));
   // skip
@@ -123,7 +121,7 @@ async function makePage(browser, opts = {}) {
   await shot(page, '06-stats');
   await page.click('#dlgStats [data-close]');
   // full preview after the round
-  await page.click('#play'); await page.waitForTimeout(700);
+  await page.click('#play'); await page.waitForTimeout(900);
   ok(await page.evaluate(() => document.getElementById('tape').classList.contains('is-playing')), 'full preview keeps playing after the round');
   await page.click('#play');
   // reload: daily state restored
@@ -141,6 +139,7 @@ async function makePage(browser, opts = {}) {
   // sound settings
   await page.click('#btnSound'); await page.click('#setMemes'); await page.click('#dlgSound [data-close]');
   ok(await page.evaluate(() => __dhun.store().memes === false), 'meme clips switch is saved');
+  ok(await page.evaluate(() => Object.keys(__dhun.tunes).length === 9), 'all nine built-in tunes are rendered');
   await shot(page, '10-sound');
   // free play
   await page.click('#again');
@@ -157,10 +156,10 @@ async function makePage(browser, opts = {}) {
   ok(instant === 'Play 0.1s', 'preloaded next song is ready without a loading state');
   // backgrounding the page marks audio stale; the next tap still plays
   await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); Object.defineProperty(document, 'hidden', { value: false, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
-  await page.click('#skip'); await page.click('#play'); await page.waitForTimeout(200);
-  const woke = await page.evaluate(() => document.getElementById('tape').classList.contains('is-playing'));
-  await page.waitForTimeout(700);
-  ok(woke && await page.evaluate(() => !document.getElementById('tape').classList.contains('is-playing')), 'clip still plays after the page was backgrounded');
+  await page.click('#skip'); await page.click('#play');
+  const woke = await page.waitForFunction(() => document.getElementById('tape').classList.contains('is-playing'), null, { timeout: 2000 }).then(() => true, () => false);
+  const wokeEnd = await page.waitForFunction(() => !document.getElementById('tape').classList.contains('is-playing'), null, { timeout: 3000 }).then(() => true, () => false);
+  ok(woke && wokeEnd, 'clip still plays after the page was backgrounded');
   // keyboard: arrow + enter
   const right = await page.evaluate(() => __dhun.G.song.t);
   await page.fill('#q', right); await page.waitForSelector('#sug li[data-id]');
@@ -173,10 +172,9 @@ async function makePage(browser, opts = {}) {
   ({ page, errors } = await makePage(browser, { noCors: true }));
   await page.goto(URL0); await page.click('#dlgHelp [data-close]');
   await page.waitForFunction(() => window.__dhun.G.phase === 'ready', null, { timeout: 20000 });
-  await page.click('#skip'); await page.click('#play'); await page.waitForTimeout(150);
-  const p1 = await page.evaluate(() => document.getElementById('tape').classList.contains('is-playing'));
-  await page.waitForTimeout(900);
-  const p2 = await page.evaluate(() => document.getElementById('tape').classList.contains('is-playing'));
+  await page.click('#skip'); await page.click('#play');
+  const p1 = await page.waitForFunction(() => document.getElementById('tape').classList.contains('is-playing'), null, { timeout: 3000 }).then(() => true, () => false);
+  const p2 = !(await page.waitForFunction(() => !document.getElementById('tape').classList.contains('is-playing'), null, { timeout: 3000 }).then(() => true, () => false));
   ok(p1 && !p2, 'no-CORS fallback: 0.5s clip plays through the audio element and stops');
   ok(errors.length === 0, 'no page errors in fallback' + (errors.length ? ': ' + errors.join(' ; ') : ''));
   await page.context().close();
