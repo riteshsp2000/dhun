@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dhun: name the Hindi song from a sliver of sound</title>
+<meta name="description" content="Dhun is a Hindi song guessing game. Hear 0.1 seconds, guess the song, and unlock longer clips with every miss.">
+<meta name="theme-color" content="#17123A">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;500;700&family=Rozha+One&display=swap" rel="stylesheet">
+<style>
+/* Dhun design tokens
+   ink: night-show indigo page; paper: cassette inlay card; rani: the pink shell (the one loud thing);
+   marigold = right singer or film, mint = correct. Display: Rozha One. Interface: Mukta. */
+:root{
+  --ink:#17123A; --ink-2:#221B52; --ink-3:#352C78; --paper:#FFF3DC; --paper-2:#F2E2C2;
+  --rani:#E8336D; --rani-deep:#B81F52; --marigold:#FFC83D; --mint:#2FCB8A; --mute:#A9A3DA;
+  --display:"Rozha One","Noto Serif Devanagari",Georgia,serif;
+  --ui:"Mukta","Noto Sans Devanagari",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --r-s:8px; --r-m:14px; --r-l:22px;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ink);color:var(--paper);font-family:var(--ui);font-size:16px;line-height:1.45;
+  min-height:100vh;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:disabled{cursor:default}
+:focus-visible{outline:3px solid var(--marigold);outline-offset:2px}
+.wrap{max-width:480px;margin:0 auto;padding:14px 16px 40px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* header */
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.mark{margin:0;display:flex;align-items:baseline;gap:10px;font-weight:400}
+.mark-hi{font-family:var(--display);font-size:46px;line-height:1.15;color:var(--paper)}
+.mark-en{font-family:var(--display);font-size:20px;color:var(--rani)}
+.top-actions{display:flex;gap:8px;padding-bottom:10px}
+.link-btn{background:none;border:1px solid var(--ink-3);border-radius:999px;padding:6px 14px;font-size:15px;color:var(--paper)}
+.link-btn:hover{border-color:var(--mute)}
+
+/* mode + genre pickers */
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-top:8px;border:1px solid var(--ink-3);border-radius:999px;padding:3px}
+.modes button{border:0;background:none;border-radius:999px;padding:8px 10px;font-weight:500;color:var(--mute)}
+.modes button[aria-selected="true"]{background:var(--paper);color:var(--ink)}
+.genres{display:flex;gap:8px;overflow-x:auto;margin:12px -16px 0;padding:2px 16px 8px;scrollbar-width:none}
+.genres::-webkit-scrollbar{display:none}
+.genres button{flex:none;border:1px solid var(--ink-3);background:none;border-radius:999px;padding:6px 14px;color:var(--mute);white-space:nowrap}
+.genres button[aria-selected="true"]{border-color:var(--rani);background:var(--rani);color:#fff;font-weight:500}
+.genres button .tick{margin-left:6px;font-size:13px}
+
+/* the cassette */
+.tape{margin-top:8px;background:var(--rani);border-radius:var(--r-l);padding:14px 14px 12px;position:relative;
+  box-shadow:inset 0 -6px 0 var(--rani-deep)}
+.tape::before,.tape::after{content:"";position:absolute;top:9px;width:7px;height:7px;border-radius:50%;background:var(--rani-deep)}
+.tape::before{left:9px}.tape::after{right:9px}
+.tape-label{background:var(--paper);color:var(--ink);border-radius:var(--r-s);padding:10px 14px 12px;
+  background-image:repeating-linear-gradient(to bottom,transparent 0 27px,rgba(23,18,58,.13) 27px 28px)}
+.tape-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.tape-title{font-family:var(--display);font-size:27px;line-height:28px;margin:0}
+.tape-side{font-size:14px;line-height:28px;white-space:nowrap}
+.tape-sub{margin:0;font-size:15px;line-height:28px;color:#4a437e}
+.tape-window{margin:12px auto 0;width:78%;height:74px;background:var(--ink);border-radius:40px;display:flex;align-items:center;
+  justify-content:space-between;padding:0 12px;position:relative;overflow:hidden}
+.spool{--amt:.5;width:calc(34px + 30px*var(--amt));height:calc(34px + 30px*var(--amt));border-radius:50%;background:#0d0a24;
+  display:grid;place-items:center;flex:none;transition:width .3s,height .3s;z-index:1}
+.reel{width:34px;height:34px;display:block}
+.tape.is-playing .reel{animation:spin 1.1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.tape-strip{position:absolute;left:40px;right:40px;bottom:10px;height:3px;background:#0d0a24}
+
+/* clip ladder */
+.ladder{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;position:relative}
+.ladder li{height:30px;border-radius:6px;background:rgba(23,18,58,.35);display:grid;place-items:center;font-size:14px;font-weight:500;
+  color:rgba(255,255,255,.6);position:relative;overflow:hidden}
+.ladder li.open{background:var(--ink);color:var(--paper)}
+.ladder li.now{box-shadow:0 0 0 2px var(--paper)}
+.ladder li i{position:absolute;inset:0 auto 0 0;width:0;background:var(--marigold);opacity:.9}
+.ladder li span{position:relative}
+.ladder li.lit span{color:var(--ink)}
+
+/* play */
+.playrow{display:flex;align-items:center;gap:14px;margin-top:16px}
+.play{flex:none;width:68px;height:68px;border-radius:50%;border:0;background:var(--paper);color:var(--ink);display:grid;place-items:center}
+.play:disabled{opacity:.45}
+.play:active:not(:disabled){transform:scale(.96)}
+.play svg{width:28px;height:28px}
+.play-copy{min-width:0}
+.play-title{margin:0;font-size:19px;font-weight:700}
+.play-note{margin:0;color:var(--mute);font-size:15px}
+
+/* hints */
+.hints{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.hints:empty{display:none}
+.hint{border:1px dashed var(--mute);border-radius:var(--r-s);padding:3px 10px;font-size:15px}
+.hint b{color:var(--marigold);font-weight:700}
+
+/* guess form */
+.panel{margin-top:14px}
+.field{position:relative}
+.field input{width:100%;background:var(--paper);color:var(--ink);border:0;border-radius:var(--r-m);padding:13px 14px;font-size:17px}
+.field input::placeholder{color:#6d6699}
+.suggest{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:5;list-style:none;margin:0;padding:6px;background:var(--paper);
+  color:var(--ink);border-radius:var(--r-m);max-height:296px;overflow:auto;box-shadow:0 14px 30px rgba(8,5,30,.55)}
+.suggest[hidden]{display:none}
+.suggest li{padding:8px 10px;border-radius:var(--r-s);cursor:pointer}
+.suggest li[aria-selected="true"],.suggest li:hover{background:var(--paper-2)}
+.suggest .s-t{display:block;font-weight:700;line-height:1.25}
+.suggest .s-a{display:block;font-size:14px;color:#4a437e;line-height:1.3}
+.suggest .none{color:#4a437e;cursor:default}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.btn{border-radius:var(--r-m);padding:12px 12px;font-weight:700;border:1px solid var(--paper);background:var(--paper);color:var(--ink)}
+.btn:disabled{opacity:.4}
+.btn.ghost{background:none;color:var(--paper);border-color:var(--ink-3);font-weight:500}
+.btn.ghost:hover{border-color:var(--mute)}
+
+/* tries */
+.tries{list-style:none;margin:18px 0 0;padding:0;counter-reset:t}
+.tries li{counter-increment:t;display:grid;grid-template-columns:26px 1fr auto;gap:10px;align-items:center;min-height:50px;
+  padding:7px 12px 7px 10px;border-radius:var(--r-m);border:1px solid var(--ink-3);margin-top:8px}
+.tries li::before{content:counter(t);font-family:var(--display);font-size:19px;color:var(--mute);text-align:center}
+.tries .t-main{min-width:0}
+.tries .t-title{display:block;font-weight:700;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tries .t-note{display:block;font-size:14px;line-height:1.3;opacity:.85}
+.tries .t-len{font-size:14px;color:var(--mute)}
+.tries li.skip{border-style:dashed;color:var(--mute)}
+.tries li.wrong{background:var(--ink-2)}
+.tries li.wrong .t-title{text-decoration:line-through;text-decoration-thickness:2px;text-decoration-color:var(--rani)}
+.tries li.close{background:var(--marigold);border-color:var(--marigold);color:var(--ink)}
+.tries li.correct{background:var(--mint);border-color:var(--mint);color:#0b2a1e}
+.tries li.close::before,.tries li.correct::before,.tries li.close .t-len,.tries li.correct .t-len{color:inherit}
+.tries li.next{border-color:var(--paper)}
+
+/* result */
+.result{background:var(--ink-2);border-radius:var(--r-l);padding:16px}
+.result-kicker{margin:0;font-size:16px}
+.result-kicker.win{color:var(--mint)}
+.result-kicker.loss{color:var(--marigold)}
+.result-song{display:flex;gap:14px;align-items:center;margin-top:10px}
+.result-art{width:76px;height:76px;border-radius:var(--r-s);object-fit:cover;flex:none;background:var(--ink-3)}
+.result-title{font-family:var(--display);font-size:28px;line-height:1.12;margin:0;font-weight:400;overflow-wrap:anywhere}
+.result-by{margin:4px 0 0;color:var(--mute);font-size:15px}
+.result .actions{margin-top:14px}
+.result-foot{margin:12px 0 0;font-size:15px;color:var(--mute);display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.result-foot a{color:var(--paper)}
+
+/* notices */
+.notice{background:var(--ink-2);border-radius:var(--r-l);padding:16px}
+.notice h2{font-family:var(--display);font-weight:400;font-size:22px;margin:0 0 6px}
+.notice p{margin:0 0 12px;color:var(--mute)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--paper);color:var(--ink);padding:10px 16px;border-radius:999px;
+  font-weight:500;box-shadow:0 10px 26px rgba(8,5,30,.6);max-width:calc(100vw - 32px);z-index:30}
+.toast[hidden]{display:none}
+
+/* dialogs */
+dialog{border:0;border-radius:var(--r-l);background:var(--paper);color:var(--ink);padding:20px;width:min(440px,calc(100vw - 28px));max-height:calc(100vh - 40px)}
+dialog::backdrop{background:rgba(8,5,30,.72)}
+dialog h2{font-family:var(--display);font-weight:400;font-size:28px;margin:0 0 8px}
+dialog p{margin:0 0 10px}
+dialog .close{float:right;border:0;background:none;font-size:15px;text-decoration:underline;color:var(--ink);padding:4px}
+.legend{list-style:none;margin:12px 0;padding:0;display:grid;gap:8px}
+.legend li{display:grid;grid-template-columns:22px 1fr;gap:10px;align-items:center}
+.sw{width:22px;height:22px;border-radius:6px;display:block}
+.sw.c{background:var(--mint)}.sw.k{background:var(--marigold)}.sw.w{background:var(--ink-2)}.sw.s{border:2px dashed #6d6699}
+.steps{margin:0 0 10px;padding-left:20px}
+.steps li{margin-bottom:4px}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0 14px;text-align:center}
+.nums b{display:block;font-family:var(--display);font-weight:400;font-size:30px;line-height:1.1}
+.nums span{font-size:14px;color:#4a437e}
+.dist{display:grid;gap:5px;margin:0 0 14px}
+.dist div{display:grid;grid-template-columns:54px 1fr;gap:8px;align-items:center;font-size:14px}
+.dist i{display:block;height:20px;min-width:22px;background:var(--ink);color:var(--paper);border-radius:5px;font-style:normal;text-align:right;padding:0 6px;line-height:20px}
+.dist i.hit{background:var(--rani)}
+.fine{font-size:14px;color:#4a437e}
+footer{margin-top:28px;color:var(--mute);font-size:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1 class="mark"><span class="mark-hi" lang="hi">धुन</span><span class="mark-en">Dhun</span></h1>
+    <div class="top-actions">
+      <button class="link-btn" id="btnHelp" type="button">How to play</button>
+      <button class="link-btn" id="btnStats" type="button">Stats</button>
+    </div>
+  </header>
+
+  <div class="modes" role="tablist" aria-label="Game mode" id="modes">
+    <button role="tab" type="button" data-mode="daily">Daily song</button>
+    <button role="tab" type="button" data-mode="free">Free play</button>
+  </div>
+  <div class="genres" role="tablist" aria-label="Genre" id="genres"></div>
+
+  <section class="tape" id="tape" aria-label="Clip player">
+    <div class="tape-label">
+      <div class="tape-row">
+        <h2 class="tape-title" id="tapeTitle"></h2>
+        <span class="tape-side" id="tapeSide"></span>
+      </div>
+      <p class="tape-sub" id="tapeSub"></p>
+    </div>
+    <div class="tape-window" aria-hidden="true">
+      <div class="spool" id="spoolL"><svg class="reel" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#FFF3DC"/><circle cx="17" cy="17" r="6" fill="#17123A"/><g stroke="#17123A" stroke-width="3" stroke-linecap="round"><path d="M17 3v6M17 25v6M3 17h6M25 17h6"/></g></svg></div>
+      <div class="tape-strip"></div>
+      <div class="spool" id="spoolR"><svg class="reel" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#FFF3DC"/><circle cx="17" cy="17" r="6" fill="#17123A"/><g stroke="#17123A" stroke-width="3" stroke-linecap="round"><path d="M17 3v6M17 25v6M3 17h6M25 17h6"/></g></svg></div>
+    </div>
+    <ol class="ladder" id="ladder" aria-label="Clip lengths"></ol>
+  </section>
+
+  <div class="playrow">
+    <button class="play" id="play" type="button" aria-label="Play clip" disabled>
+      <svg id="icoPlay" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg>
+      <svg id="icoStop" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
+    </button>
+    <div class="play-copy">
+      <p class="play-title" id="playTitle"></p>
+      <p class="play-note" id="playNote"></p>
+    </div>
+  </div>
+
+  <div class="hints" id="hints" aria-live="polite"></div>
+  <section class="panel" id="panel"></section>
+  <ol class="tries" id="tries" aria-label="Your tries"></ol>
+
+  <footer>
+    <p>Dhun hosts no music. Clips are the official 30-second previews, streamed from the iTunes Search API, with Deezer as a backup.</p>
+  </footer>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<dialog id="dlgHelp" aria-labelledby="helpH">
+  <button class="close" type="button" data-close>Close</button>
+  <h2 id="helpH">How to play</h2>
+  <ol class="steps">
+    <li>Tap play. The first clip is a tenth of a second.</li>
+    <li>Search for the song and lock in a guess, or skip.</li>
+    <li>Every miss or skip opens a longer clip: 0.5s, 1s, 3s, 7s, then 15s.</li>
+    <li>You get six tries. Two hints unlock on the way: the era after three misses, a first letter after five.</li>
+  </ol>
+  <ul class="legend">
+    <li><span class="sw c"></span><span>Correct song</span></li>
+    <li><span class="sw k"></span><span>Wrong song, but the right singer or the right film</span></li>
+    <li><span class="sw w"></span><span>Wrong song</span></li>
+    <li><span class="sw s"></span><span>Skipped</span></li>
+  </ul>
+  <p>Daily song gives everyone the same track per genre, and a new one at midnight IST. Free play never runs out.</p>
+  <p class="fine">Typing in Hinglish is fine. "kesaria", "kesariya" and "kesariyaa" all find the same song.</p>
+</dialog>
+
+<dialog id="dlgStats" aria-labelledby="statsH">
+  <button class="close" type="button" data-close>Close</button>
+  <h2 id="statsH">Stats</h2>
+  <div id="statsBody"></div>
+</dialog>
+
+<script>
+/* Dhun catalogue. Each row: [title, singers, film or album ('' if single), year] */
+const GENRES = [
+  { id: 'mix',   name: 'Mix',            sub: 'Every era, every shelf' },
+  { id: 'retro', name: 'Sadabahar',      sub: 'Film classics, 1950s to 80s' },
+  { id: 'y2k',   name: '90s and 2000s',  sub: 'The cassette and CD years' },
+  { id: 'naya',  name: 'Naya Bollywood', sub: 'Film hits, 2010 to now' },
+  { id: 'indie', name: 'Indie and Pop',  sub: 'Indipop, ghazal, hip-hop, indie' }
+];
+
+const CATALOGUE = {
+  retro: [
+    ['Pyar Hua Iqrar Hua', 'Lata Mangeshkar, Manna Dey', 'Shree 420', 1955],
+    ['Mera Joota Hai Japani', 'Mukesh', 'Shree 420', 1955],
+    ['Awara Hoon', 'Mukesh', 'Awara', 1951],
+    ['Pyar Kiya To Darna Kya', 'Lata Mangeshkar', 'Mughal-E-Azam', 1960],
+    ['Lag Ja Gale', 'Lata Mangeshkar', 'Woh Kaun Thi', 1964],
+    ['Ajeeb Dastan Hai Yeh', 'Lata Mangeshkar', 'Dil Apna Aur Preet Parai', 1960],
+    ['Abhi Na Jao Chhod Kar', 'Mohammed Rafi, Asha Bhosle', 'Hum Dono', 1961],
+    ['Baharon Phool Barsao', 'Mohammed Rafi', 'Suraj', 1966],
+    ['Chaudhvin Ka Chand Ho', 'Mohammed Rafi', 'Chaudhvin Ka Chand', 1960],
+    ['Likhe Jo Khat Tujhe', 'Mohammed Rafi', 'Kanyadaan', 1968],
+    ['Gulabi Aankhen', 'Mohammed Rafi', 'The Train', 1970],
+    ['Kya Hua Tera Wada', 'Mohammed Rafi', 'Hum Kisise Kum Naheen', 1977],
+    ['Aaj Kal Tere Mere Pyar Ke Charche', 'Mohammed Rafi, Suman Kalyanpur', 'Brahmachari', 1968],
+    ['Khoya Khoya Chand', 'Mohammed Rafi', 'Kala Bazar', 1960],
+    ['Dard-E-Dil Dard-E-Jigar', 'Mohammed Rafi', 'Karz', 1980],
+    ['Mere Sapno Ki Rani', 'Kishore Kumar', 'Aradhana', 1969],
+    ['Roop Tera Mastana', 'Kishore Kumar', 'Aradhana', 1969],
+    ['Zindagi Ek Safar Hai Suhana', 'Kishore Kumar', 'Andaz', 1971],
+    ['Yeh Shaam Mastani', 'Kishore Kumar', 'Kati Patang', 1970],
+    ['Pyar Deewana Hota Hai', 'Kishore Kumar', 'Kati Patang', 1970],
+    ['Chala Jata Hoon', 'Kishore Kumar', 'Mere Jeevan Saathi', 1972],
+    ['O Mere Dil Ke Chain', 'Kishore Kumar', 'Mere Jeevan Saathi', 1972],
+    ['Ek Ladki Bheegi Bhaagi Si', 'Kishore Kumar', 'Chalti Ka Naam Gaadi', 1958],
+    ['Pal Pal Dil Ke Paas', 'Kishore Kumar', 'Blackmail', 1973],
+    ['Mere Mehboob Qayamat Hogi', 'Kishore Kumar', 'Mr. X in Bombay', 1964],
+    ['Mere Samne Wali Khidki Mein', 'Kishore Kumar', 'Padosan', 1968],
+    ['Khaike Paan Banaraswala', 'Kishore Kumar', 'Don', 1978],
+    ['O Saathi Re', 'Kishore Kumar', 'Muqaddar Ka Sikandar', 1978],
+    ['Aane Wala Pal', 'Kishore Kumar', 'Gol Maal', 1979],
+    ['Rimjhim Gire Sawan', 'Kishore Kumar', 'Manzil', 1979],
+    ['Chalte Chalte Mere Yeh Geet', 'Kishore Kumar', 'Chalte Chalte', 1976],
+    ['Bachna Ae Haseeno', 'Kishore Kumar', 'Hum Kisise Kum Naheen', 1977],
+    ['Om Shanti Om', 'Kishore Kumar', 'Karz', 1980],
+    ['Neele Neele Ambar Par', 'Kishore Kumar', 'Kalaakaar', 1983],
+    ['Yeh Dosti Hum Nahin Todenge', 'Kishore Kumar, Manna Dey', 'Sholay', 1975],
+    ['Mehbooba Mehbooba', 'R. D. Burman', 'Sholay', 1975],
+    ['Jai Jai Shiv Shankar', 'Kishore Kumar, Lata Mangeshkar', 'Aap Ki Kasam', 1974],
+    ['Tere Bina Zindagi Se', 'Lata Mangeshkar, Kishore Kumar', 'Aandhi', 1975],
+    ['Gaata Rahe Mera Dil', 'Kishore Kumar, Lata Mangeshkar', 'Guide', 1965],
+    ['Aaj Phir Jeene Ki Tamanna Hai', 'Lata Mangeshkar', 'Guide', 1965],
+    ['Salaam-E-Ishq Meri Jaan', 'Lata Mangeshkar, Kishore Kumar', 'Muqaddar Ka Sikandar', 1978],
+    ['Ek Pyar Ka Nagma Hai', 'Lata Mangeshkar, Mukesh', 'Shor', 1972],
+    ['Kabhi Kabhi Mere Dil Mein', 'Mukesh', 'Kabhi Kabhie', 1976],
+    ['Dum Maro Dum', 'Asha Bhosle', 'Hare Rama Hare Krishna', 1971],
+    ['Piya Tu Ab To Aaja', 'Asha Bhosle', 'Caravan', 1971],
+    ['Chura Liya Hai Tumne Jo Dil Ko', 'Asha Bhosle, Mohammed Rafi', 'Yaadon Ki Baaraat', 1973],
+    ['Yeh Mera Dil', 'Asha Bhosle', 'Don', 1978],
+    ['In Aankhon Ki Masti', 'Asha Bhosle', 'Umrao Jaan', 1981],
+    ['Dil Cheez Kya Hai', 'Asha Bhosle', 'Umrao Jaan', 1981],
+    ['Aap Jaisa Koi', 'Nazia Hassan', 'Qurbani', 1980],
+    ['I Am A Disco Dancer', 'Vijay Benedict', 'Disco Dancer', 1982],
+    ['Jimmy Jimmy Jimmy Aaja', 'Parvati Khan', 'Disco Dancer', 1982],
+    ['Hawa Hawai', 'Kavita Krishnamurthy', 'Mr. India', 1987],
+    ['Papa Kehte Hain', 'Udit Narayan', 'Qayamat Se Qayamat Tak', 1988],
+    ['Ae Mere Humsafar', 'Udit Narayan, Alka Yagnik', 'Qayamat Se Qayamat Tak', 1988],
+    ['Ek Do Teen', 'Alka Yagnik', 'Tezaab', 1988],
+    ['Dil Deewana', 'Lata Mangeshkar', 'Maine Pyar Kiya', 1989],
+    ['Hothon Se Chhu Lo Tum', 'Jagjit Singh', 'Prem Geet', 1981],
+    ['Tujhse Naraz Nahin Zindagi', 'Anup Ghoshal', 'Masoom', 1983],
+    ['Tum Itna Jo Muskura Rahe Ho', 'Jagjit Singh', 'Arth', 1982]
+  ],
+  y2k: [
+    ['Dheere Dheere Se Meri Zindagi Mein Aana', 'Kumar Sanu, Anuradha Paudwal', 'Aashiqui', 1990],
+    ['Dekha Hai Pehli Baar', 'Alka Yagnik, S. P. Balasubrahmanyam', 'Saajan', 1991],
+    ['Pehla Nasha', 'Udit Narayan, Sadhana Sargam', 'Jo Jeeta Wohi Sikandar', 1992],
+    ['Saat Samundar Paar', 'Sadhana Sargam', 'Vishwatma', 1992],
+    ['Baazigar O Baazigar', 'Kumar Sanu, Alka Yagnik', 'Baazigar', 1993],
+    ['Yeh Kaali Kaali Aankhen', 'Kumar Sanu, Anu Malik', 'Baazigar', 1993],
+    ['Jaadu Teri Nazar', 'Udit Narayan', 'Darr', 1993],
+    ['Ek Ladki Ko Dekha', 'Kumar Sanu', '1942: A Love Story', 1994],
+    ['Tu Cheez Badi Hai Mast Mast', 'Udit Narayan, Kavita Krishnamurthy', 'Mohra', 1994],
+    ['Tip Tip Barsa Pani', 'Udit Narayan, Alka Yagnik', 'Mohra', 1994],
+    ['Didi Tera Devar Deewana', 'Lata Mangeshkar, S. P. Balasubrahmanyam', 'Hum Aapke Hain Koun', 1994],
+    ['Chura Ke Dil Mera', 'Kumar Sanu, Alka Yagnik', 'Main Khiladi Tu Anari', 1994],
+    ['Tujhe Dekha To', 'Kumar Sanu, Lata Mangeshkar', 'Dilwale Dulhania Le Jayenge', 1995],
+    ['Mehndi Laga Ke Rakhna', 'Lata Mangeshkar, Udit Narayan', 'Dilwale Dulhania Le Jayenge', 1995],
+    ['Mere Khwabon Mein', 'Lata Mangeshkar', 'Dilwale Dulhania Le Jayenge', 1995],
+    ['Rangeela Re', 'Asha Bhosle, Aditya Narayan', 'Rangeela', 1995],
+    ['Tanha Tanha', 'Asha Bhosle', 'Rangeela', 1995],
+    ['Tu Hi Re', 'Hariharan, Kavita Krishnamurthy', 'Bombay', 1995],
+    ['Raja Ko Rani Se Pyar Ho Gaya', 'Udit Narayan, Alka Yagnik', 'Akele Hum Akele Tum', 1995],
+    ['Pardesi Pardesi', 'Udit Narayan, Alka Yagnik', 'Raja Hindustani', 1996],
+    ['Sandese Aate Hai', 'Sonu Nigam, Roop Kumar Rathod', 'Border', 1997],
+    ['Dil To Pagal Hai', 'Lata Mangeshkar, Udit Narayan', 'Dil To Pagal Hai', 1997],
+    ['Bholi Si Surat', 'Udit Narayan, Lata Mangeshkar', 'Dil To Pagal Hai', 1997],
+    ['Chaiyya Chaiyya', 'Sukhwinder Singh, Sapna Awasthi', 'Dil Se', 1998],
+    ['Dil Se Re', 'A. R. Rahman', 'Dil Se', 1998],
+    ['Kuch Kuch Hota Hai', 'Udit Narayan, Alka Yagnik', 'Kuch Kuch Hota Hai', 1998],
+    ['Koi Mil Gaya', 'Udit Narayan, Alka Yagnik, Kavita Krishnamurthy', 'Kuch Kuch Hota Hai', 1998],
+    ['Aati Kya Khandala', 'Aamir Khan, Alka Yagnik', 'Ghulam', 1998],
+    ['Taal Se Taal Mila', 'Alka Yagnik, Udit Narayan', 'Taal', 1999],
+    ['Chand Chhupa Badal Mein', 'Udit Narayan, Alka Yagnik', 'Hum Dil De Chuke Sanam', 1999],
+    ['Nimbooda', 'Kavita Krishnamurthy, Karsan Sagathia', 'Hum Dil De Chuke Sanam', 1999],
+    ['Kaho Naa Pyaar Hai', 'Udit Narayan, Alka Yagnik', 'Kaho Naa Pyaar Hai', 2000],
+    ['Ek Pal Ka Jeena', 'Lucky Ali', 'Kaho Naa Pyaar Hai', 2000],
+    ['Dil Chahta Hai', 'Shankar Mahadevan', 'Dil Chahta Hai', 2001],
+    ['Koi Kahe Kehta Rahe', 'Shankar Mahadevan, Shaan, KK', 'Dil Chahta Hai', 2001],
+    ['Mitwa', 'Udit Narayan, Alka Yagnik, Sukhwinder Singh', 'Lagaan', 2001],
+    ['Radha Kaise Na Jale', 'Asha Bhosle, Udit Narayan', 'Lagaan', 2001],
+    ['Bole Chudiyan', 'Sonu Nigam, Alka Yagnik, Udit Narayan, Kavita Krishnamurthy', 'Kabhi Khushi Kabhie Gham', 2001],
+    ['Suraj Hua Maddham', 'Sonu Nigam, Alka Yagnik', 'Kabhi Khushi Kabhie Gham', 2001],
+    ['Kal Ho Naa Ho', 'Sonu Nigam', 'Kal Ho Naa Ho', 2003],
+    ['Maahi Ve', 'Sonu Nigam, Udit Narayan, Shankar Mahadevan', 'Kal Ho Naa Ho', 2003],
+    ['Tere Naam', 'Udit Narayan, Alka Yagnik', 'Tere Naam', 2003],
+    ['Main Hoon Na', 'Sonu Nigam, Shreya Ghoshal', 'Main Hoon Na', 2004],
+    ['Dhoom Machale', 'Sunidhi Chauhan', 'Dhoom', 2004],
+    ['Bheege Hont Tere', 'Kunal Ganjawala', 'Murder', 2004],
+    ['Tere Liye', 'Lata Mangeshkar, Roop Kumar Rathod', 'Veer-Zaara', 2004],
+    ['Kajra Re', 'Alisha Chinai, Shankar Mahadevan, Javed Ali', 'Bunty Aur Babli', 2005],
+    ['Woh Lamhe', 'Atif Aslam', 'Zeher', 2005],
+    ['Aashiq Banaya Aapne', 'Himesh Reshammiya, Shreya Ghoshal', 'Aashiq Banaya Aapne', 2005],
+    ['Rang De Basanti', 'Daler Mehndi, K. S. Chithra', 'Rang De Basanti', 2006],
+    ['Chand Sifarish', 'Shaan, Kailash Kher', 'Fanaa', 2006],
+    ['Beedi', 'Sukhwinder Singh, Sunidhi Chauhan', 'Omkara', 2006],
+    ['Crazy Kiya Re', 'Sunidhi Chauhan', 'Dhoom 2', 2006],
+    ['Tere Bina', 'A. R. Rahman, Chinmayi', 'Guru', 2007],
+    ['Barso Re', 'Shreya Ghoshal', 'Guru', 2007],
+    ['Tum Se Hi', 'Mohit Chauhan', 'Jab We Met', 2007],
+    ['Mauja Hi Mauja', 'Mika Singh', 'Jab We Met', 2007],
+    ['Aankhon Mein Teri', 'KK', 'Om Shanti Om', 2007],
+    ['Dard-E-Disco', 'Sukhwinder Singh', 'Om Shanti Om', 2007],
+    ['Pehli Nazar Mein', 'Atif Aslam', 'Race', 2008],
+    ['Kabhi Kabhi Aditi', 'Rashid Ali', 'Jaane Tu Ya Jaane Na', 2008],
+    ['Khuda Jaane', 'KK, Shilpa Rao', 'Bachna Ae Haseeno', 2008],
+    ['Tujh Mein Rab Dikhta Hai', 'Roop Kumar Rathod', 'Rab Ne Bana Di Jodi', 2008],
+    ['Desi Girl', 'Shankar Mahadevan, Sunidhi Chauhan, Vishal Dadlani', 'Dostana', 2008],
+    ['Zara Sa', 'KK', 'Jannat', 2008],
+    ['Jai Ho', 'A. R. Rahman, Sukhwinder Singh', 'Slumdog Millionaire', 2008],
+    ['Tu Jaane Na', 'Atif Aslam', 'Ajab Prem Ki Ghazab Kahani', 2009]
+  ],
+  naya: [
+    ['Sheila Ki Jawani', 'Sunidhi Chauhan, Vishal Dadlani', 'Tees Maar Khan', 2010],
+    ['Munni Badnaam Hui', 'Mamta Sharma, Aishwarya Nigam', 'Dabangg', 2010],
+    ['Tere Mast Mast Do Nain', 'Rahat Fateh Ali Khan', 'Dabangg', 2010],
+    ['Pee Loon', 'Mohit Chauhan', 'Once Upon A Time In Mumbaai', 2010],
+    ['Senorita', 'Farhan Akhtar, Hrithik Roshan, Abhay Deol', 'Zindagi Na Milegi Dobara', 2011],
+    ['Chammak Challo', 'Akon, Hamsika Iyer', 'Ra.One', 2011],
+    ['Sadda Haq', 'Mohit Chauhan', 'Rockstar', 2011],
+    ['Kun Faya Kun', 'A. R. Rahman, Javed Ali, Mohit Chauhan', 'Rockstar', 2011],
+    ['Subha Hone Na De', 'Mika Singh, Shefali Alvares', 'Desi Boyz', 2011],
+    ['Abhi Mujh Mein Kahin', 'Sonu Nigam', 'Agneepath', 2012],
+    ['Chikni Chameli', 'Shreya Ghoshal', 'Agneepath', 2012],
+    ['Raabta', 'Arijit Singh', 'Agent Vinod', 2012],
+    ['Tum Hi Ho Bandhu', 'Neeraj Shridhar, Kavita Seth', 'Cocktail', 2012],
+    ['Tum Hi Ho', 'Arijit Singh', 'Aashiqui 2', 2013],
+    ['Sunn Raha Hai', 'Ankit Tiwari', 'Aashiqui 2', 2013],
+    ['Badtameez Dil', 'Benny Dayal', 'Yeh Jawaani Hai Deewani', 2013],
+    ['Balam Pichkari', 'Vishal Dadlani, Shalmali Kholgade', 'Yeh Jawaani Hai Deewani', 2013],
+    ['Kabira', 'Tochi Raina, Rekha Bhardwaj', 'Yeh Jawaani Hai Deewani', 2013],
+    ['Ilahi', 'Arijit Singh', 'Yeh Jawaani Hai Deewani', 2013],
+    ['Lungi Dance', 'Yo Yo Honey Singh', 'Chennai Express', 2013],
+    ['Nagada Sang Dhol', 'Shreya Ghoshal, Osman Mir', 'Goliyon Ki Raasleela Ram-Leela', 2013],
+    ['Galliyan', 'Ankit Tiwari', 'Ek Villain', 2014],
+    ['Muskurane', 'Arijit Singh', 'CityLights', 2014],
+    ['Samjhawan', 'Arijit Singh, Shreya Ghoshal', 'Humpty Sharma Ki Dulhania', 2014],
+    ['London Thumakda', 'Labh Janjua, Sonu Kakkar, Neha Kakkar', 'Queen', 2014],
+    ['Jeena Jeena', 'Atif Aslam', 'Badlapur', 2015],
+    ['Sooraj Dooba Hain', 'Arijit Singh, Aditi Singh Sharma', 'Roy', 2015],
+    ['Chittiyaan Kalaiyaan', 'Kanika Kapoor, Meet Bros', 'Roy', 2015],
+    ['Gallan Goodiyaan', 'Shankar Mahadevan, Sukhwinder Singh, Yashita Sharma', 'Dil Dhadakne Do', 2015],
+    ['Agar Tum Saath Ho', 'Alka Yagnik, Arijit Singh', 'Tamasha', 2015],
+    ['Matargashti', 'Mohit Chauhan', 'Tamasha', 2015],
+    ['Gerua', 'Arijit Singh, Antara Mitra', 'Dilwale', 2015],
+    ['Malhari', 'Vishal Dadlani', 'Bajirao Mastani', 2015],
+    ['Deewani Mastani', 'Shreya Ghoshal', 'Bajirao Mastani', 2015],
+    ['Channa Mereya', 'Arijit Singh', 'Ae Dil Hai Mushkil', 2016],
+    ['Ae Dil Hai Mushkil', 'Arijit Singh', 'Ae Dil Hai Mushkil', 2016],
+    ['Bulleya', 'Amit Mishra, Shilpa Rao', 'Ae Dil Hai Mushkil', 2016],
+    ['Kala Chashma', 'Amar Arshi, Badshah, Neha Kakkar', 'Baar Baar Dekho', 2016],
+    ['Kar Gayi Chull', 'Badshah, Fazilpuria, Sukriti Kakar, Neha Kakkar', 'Kapoor & Sons', 2016],
+    ['Nashe Si Chadh Gayi', 'Arijit Singh', 'Befikre', 2016],
+    ['Zaalima', 'Arijit Singh, Harshdeep Kaur', 'Raees', 2017],
+    ['Hawayein', 'Arijit Singh', 'Jab Harry Met Sejal', 2017],
+    ['Dil Diyan Gallan', 'Atif Aslam', 'Tiger Zinda Hai', 2017],
+    ['Swag Se Swagat', 'Vishal Dadlani, Neha Bhasin', 'Tiger Zinda Hai', 2017],
+    ['Ghoomar', 'Shreya Ghoshal, Swaroop Khan', 'Padmaavat', 2018],
+    ['Dilbar', 'Neha Kakkar, Dhvani Bhanushali, Ikka', 'Satyameva Jayate', 2018],
+    ['Aankh Marey', 'Mika Singh, Neha Kakkar, Kumar Sanu', 'Simmba', 2018],
+    ['Zingaat', 'Ajay-Atul', 'Dhadak', 2018],
+    ['Apna Time Aayega', 'Ranveer Singh, DIVINE', 'Gully Boy', 2019],
+    ['Bekhayali', 'Sachet Tandon', 'Kabir Singh', 2019],
+    ['Tujhe Kitna Chahne Lage', 'Arijit Singh', 'Kabir Singh', 2019],
+    ['Kaise Hua', 'Vishal Mishra', 'Kabir Singh', 2019],
+    ['Ghungroo', 'Arijit Singh, Shilpa Rao', 'War', 2019],
+    ['Ve Maahi', 'Arijit Singh, Asees Kaur', 'Kesari', 2019],
+    ['Teri Mitti', 'B Praak', 'Kesari', 2019],
+    ['Shayad', 'Arijit Singh', 'Love Aaj Kal', 2020],
+    ['Raataan Lambiyan', 'Jubin Nautiyal, Asees Kaur', 'Shershaah', 2021],
+    ['Ranjha', 'B Praak, Jasleen Royal', 'Shershaah', 2021],
+    ['Param Sundari', 'Shreya Ghoshal', 'Mimi', 2021],
+    ['Kesariya', 'Arijit Singh', 'Brahmastra', 2022],
+    ['Apna Bana Le', 'Arijit Singh', 'Bhediya', 2022],
+    ['Jhoome Jo Pathaan', 'Arijit Singh, Sukriti Kakar', 'Pathaan', 2023],
+    ['Besharam Rang', 'Shilpa Rao, Caralisa Monteiro', 'Pathaan', 2023],
+    ['Chaleya', 'Arijit Singh, Shilpa Rao', 'Jawan', 2023],
+    ['Tere Vaaste', 'Varun Jain, Shadab Faridi, Altamash Faridi', 'Zara Hatke Zara Bachke', 2023],
+    ['What Jhumka?', 'Arijit Singh, Jonita Gandhi', 'Rocky Aur Rani Kii Prem Kahaani', 2023],
+    ['Tum Kya Mile', 'Arijit Singh, Shreya Ghoshal', 'Rocky Aur Rani Kii Prem Kahaani', 2023],
+    ['Satranga', 'Arijit Singh', 'Animal', 2023],
+    ['O Maahi', 'Arijit Singh', 'Dunki', 2023],
+    ['Tauba Tauba', 'Karan Aujla', 'Bad Newz', 2024],
+    ['Aaj Ki Raat', 'Madhubanti Bagchi, Divya Kumar', 'Stree 2', 2024],
+    ['Sajni', 'Arijit Singh', 'Laapataa Ladies', 2024]
+  ],
+  indie: [
+    ['Made In India', 'Alisha Chinai', 'Made In India', 1995],
+    ['O Sanam', 'Lucky Ali', 'Sunoh', 1996],
+    ['Dekha Hai Aise Bhi', 'Lucky Ali', 'Sifar', 1998],
+    ['Gori Teri Aankhen Kahe', 'Lucky Ali, Kavita Krishnamurthy', 'Gori Teri Aankhen', 2001],
+    ['Kabhi Aisa Lagta Hai', 'Lucky Ali', 'Kabhi Aisa Lagta Hai', 2004],
+    ['Maeri', 'Euphoria', 'Phir Dhoom', 2000],
+    ['Dhoom Pichuck Dhoom', 'Euphoria', 'Dhoom', 1998],
+    ['Yaaron', 'KK', 'Pal', 1999],
+    ['Pal', 'KK', 'Pal', 1999],
+    ['Tanha Dil', 'Shaan', 'Tanha Dil', 2000],
+    ['Purani Jeans', 'Ali Haider', 'Sandesa', 1993],
+    ['Dooba Dooba', 'Silk Route', 'Boondein', 1998],
+    ['Piya Basanti', 'Ustad Sultan Khan, K. S. Chithra', 'Piya Basanti', 2000],
+    ['Pari Hoon Main', 'Suneeta Rao', 'Dhuan', 1991],
+    ['Bolo Ta Ra Ra', 'Daler Mehndi', 'Bolo Ta Ra Ra', 1995],
+    ['Tunak Tunak Tun', 'Daler Mehndi', 'Tunak Tunak Tun', 1998],
+    ['Ab Mujhe Raat Din', 'Sonu Nigam', 'Deewana', 1999],
+    ['Aankhon Mein Tera Hi Chehra', 'Aryans', 'Aankhon Mein Tera Hi Chehra', 2000],
+    ['Yaad Piya Ki Aane Lagi', 'Falguni Pathak', 'Yaad Piya Ki Aane Lagi', 1998],
+    ['Maine Payal Hai Chhankai', 'Falguni Pathak', 'Maine Payal Hai Chhankai', 1999],
+    ['Sayonee', 'Junoon', 'Azadi', 1997],
+    ['Aadat', 'Atif Aslam', 'Jal Pari', 2004],
+    ['Tera Chehra', 'Adnan Sami', 'Tera Chehra', 2002],
+    ['Lift Karadey', 'Adnan Sami', 'Kabhi To Nazar Milao', 2000],
+    ['Kabhi To Nazar Milao', 'Adnan Sami, Asha Bhosle', 'Kabhi To Nazar Milao', 2000],
+    ['Kya Soorat Hai', 'Bombay Vikings', 'Kya Soorat Hai', 1999],
+    ['Leja Leja Re', 'Ustad Sultan Khan, Shreya Ghoshal', 'Ustad and the Divas', 2006],
+    ['Saiyyan', 'Kailash Kher', 'Jhoomo Re', 2007],
+    ['Teri Deewani', 'Kailash Kher', 'Kailasa', 2006],
+    ['Tum To Thehre Pardesi', 'Altaf Raja', 'Tum To Thehre Pardesi', 1997],
+    ['Sawan Mein Lag Gayi Aag', 'Mika Singh', 'Sawan Mein Lag Gayi Aag', 1998],
+    ['Disco Deewane', 'Nazia Hassan', 'Disco Deewane', 1981],
+    ['Hawa Hawa', 'Hasan Jahangir', 'Hawa Hawa', 1987],
+    ['Afreen Afreen', 'Nusrat Fateh Ali Khan', 'Sangam', 1996],
+    ['Woh Kagaz Ki Kashti', 'Jagjit Singh', '', 1982],
+    ['Chandi Jaisa Rang', 'Pankaj Udhas', '', 1980],
+    ['Aur Ahista Kijiye Baatein', 'Pankaj Udhas', 'Stolen Moments', 1998],
+    ['Tune Mere Jaana (Emptiness)', 'Gajendra Verma', '', 2012],
+    ['Tera Ghata', 'Gajendra Verma', '', 2018],
+    ['Brown Rang', 'Yo Yo Honey Singh', 'International Villager', 2011],
+    ['Blue Eyes', 'Yo Yo Honey Singh', '', 2013],
+    ['Desi Kalakaar', 'Yo Yo Honey Singh', 'Desi Kalakaar', 2014],
+    ['DJ Waley Babu', 'Badshah, Aastha Gill', '', 2015],
+    ['Genda Phool', 'Badshah, Payal Dev', '', 2020],
+    ['Paani Paani', 'Badshah, Aastha Gill', '', 2021],
+    ['Mere Gully Mein', 'DIVINE, Naezy', '', 2015],
+    ['Mirchi', 'DIVINE', 'Gunehgar', 2022],
+    ['Machayenge', 'Emiway Bantai', '', 2019],
+    ['Main Rahoon Ya Na Rahoon', 'Armaan Malik', '', 2015],
+    ['Tera Zikr', 'Darshan Raval', '', 2017],
+    ['Vaaste', "Dhvani Bhanushali, Nikhil D'Souza", '', 2019],
+    ['Filhall', 'B Praak', '', 2019],
+    ['Lut Gaye', 'Jubin Nautiyal', '', 2021],
+    ['Udd Gaye', 'Ritviz', '', 2017],
+    ['Liggi', 'Ritviz', '', 2019],
+    ['Kasoor', 'Prateek Kuhad', '', 2020],
+    ['Baarishein', 'Anuv Jain', '', 2018],
+    ['Alag Aasmaan', 'Anuv Jain', '', 2020],
+    ['Husn', 'Anuv Jain', '', 2023],
+    ['Jo Tum Mere Ho', 'Anuv Jain', '', 2024],
+    ['Choo Lo', 'The Local Train', 'Aalas Ka Pedh', 2015],
+    ['Tu Aake Dekhle', 'King', 'The Carnival', 2020],
+    ['Maan Meri Jaan', 'King', 'Champagne Talk', 2022],
+    ['Heeriye', 'Jasleen Royal, Arijit Singh', '', 2023],
+    ['Chaand Baaliyan', 'Aditya A', '', 2020],
+    ['Kahani Suno 2.0', 'Kaifi Khalil', '', 2022],
+    ['Sahiba', 'Aditya Rikhari', '', 2023]
+  ]
+};
+</script>
+<script>
+/* Dhun game logic */
+(function () {
+  'use strict';
+
+  // ---------- constants ----------
+  const STEPS = [0.1, 0.5, 1, 3, 7, 15];           // clip length per try, in seconds
+  const MAX_TRIES = STEPS.length;
+  const IST_OFFSET = 19800000;                      // +05:30 in ms
+  const DAY = 86400000;
+  const EPOCH_DAY = Math.floor(Date.UTC(2026, 11, 22) / DAY); // daily no. 1
+  const STORE_KEY = 'dhun:v1';
+  const JUNK = /karaoke|instrumental|remix|lofi|lo-fi|cover|reprise|unplugged|slowed|reverb|mashup|tribute|revisited|recreat|jhankar|revival|medley|8d|ringtone|sped up|acoustic|\blive\b|\bdj\b|dialogue|version|flute|piano|violin|saxophone/;
+
+  // ---------- catalogue ----------
+  const SONGS = [];
+  const POOLS = { mix: [] };
+  Object.keys(CATALOGUE).forEach(function (g) {
+    POOLS[g] = [];
+    CATALOGUE[g].forEach(function (row, i) {
+      const s = { id: g + i, g: g, t: row[0], a: row[1], f: row[2], y: row[3] };
+      s.artists = s.a.split(',').map(function (x) { return x.trim(); });
+      SONGS.push(s); POOLS[g].push(s); POOLS.mix.push(s);
+    });
+  });
+  const BY_ID = {};
+  SONGS.forEach(function (s) { BY_ID[s.id] = s; });
+
+  // ---------- text helpers ----------
+  function fold(s, stripBrackets) {
+    s = String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (stripBrackets) s = s.replace(/\(.*?\)|\[.*?\]/g, ' ');
+    return s.replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim()
+      .replace(/aa/g, 'a').replace(/ee|ii/g, 'i').replace(/oo|ou/g, 'u')
+      .replace(/w/g, 'v').replace(/ph/g, 'f').replace(/q/g, 'k').replace(/z/g, 'j')
+      .replace(/chh/g, 'ch').replace(/([aeiou])h\b/g, '$1').replace(/([a-z])\1/g, '$1');
+  }
+  function dice(a, b) {
+    a = a.replace(/ /g, ''); b = b.replace(/ /g, '');
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    if (a.length < 2 || b.length < 2) return 0;
+    const m = {};
+    for (let i = 0; i < a.length - 1; i++) { const k = a.substr(i, 2); m[k] = (m[k] || 0) + 1; }
+    let hit = 0;
+    for (let j = 0; j < b.length - 1; j++) { const k2 = b.substr(j, 2); if (m[k2] > 0) { m[k2]--; hit++; } }
+    return 2 * hit / (a.length + b.length - 2);
+  }
+  function titleSim(mine, theirs) {
+    let best = 0;
+    [fold(mine, true), fold(mine, false)].forEach(function (a) {
+      [fold(theirs, true), fold(theirs, false)].forEach(function (b) {
+        let s = dice(a, b);
+        const x = a.replace(/ /g, ''), y = b.replace(/ /g, '');
+        const sh = x.length <= y.length ? x : y, lg = x.length <= y.length ? y : x;
+        if (sh.length >= 6 && lg.indexOf(sh) === 0) s = Math.max(s, 0.8 + 0.2 * sh.length / lg.length);
+        if (s > best) best = s;
+      });
+    });
+    return best;
+  }
+  function hasName(haystack, name) {
+    const h = ' ' + fold(haystack, false) + ' ', n = fold(name, false);
+    if (!n) return false;
+    if (h.indexOf(' ' + n + ' ') >= 0) return true;
+    const last = n.split(' ').pop();
+    return last.length >= 4 && h.indexOf(' ' + last + ' ') >= 0;
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function fmt(sec) { return (sec < 1 ? String(sec) : String(Math.round(sec))) + 's'; }
+  function byline(s) { return s.a + (s.f && s.f !== s.t ? ', ' + s.f : ''); }
+
+  // ---------- storage ----------
+  let store = { v: 1, help: false, mode: 'daily', genre: 'mix',
+    stats: { daily: { played: 0, won: 0, dist: [0, 0, 0, 0, 0, 0], streak: 0, best: 0, lastWin: 0 }, free: { played: 0, won: 0, streak: 0, best: 0 } },
+    daily: {}, cache: {} };
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (raw && raw.v === 1) store = Object.assign(store, raw);
+  } catch (e) { /* storage unavailable: play without saving */ }
+  function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {} }
+  function today() { return Math.floor((Date.now() + IST_OFFSET) / DAY); }
+  (function prune() {
+    const t = today();
+    Object.keys(store.daily).forEach(function (d) { if (+d < t - 3) delete store.daily[d]; });
+    Object.keys(store.cache).forEach(function (k) { if (Date.now() - store.cache[k].ts > 7 * DAY) delete store.cache[k]; });
+  })();
+
+  // ---------- seeded order for the daily song ----------
+  function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+  function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function dailyOrder(genre, day) {
+    const pool = POOLS[genre], n = pool.length, no = day - EPOCH_DAY;
+    const cycle = Math.floor(no / n), idx = ((no % n) + n) % n;
+    const r = rng(hash('dhun:' + genre + ':' + cycle)), order = pool.slice();
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const tmp = order[i]; order[i] = order[j]; order[j] = tmp; }
+    return order.slice(idx).concat(order.slice(0, idx));
+  }
+
+  // ---------- finding the official preview ----------
+  let cbSeq = 0;
+  function jsonp(url) {
+    return new Promise(function (resolve, reject) {
+      const name = '__dhun' + (++cbSeq), s = document.createElement('script');
+      let done = false;
+      const timer = setTimeout(function () { if (!done) { done = true; window[name] = function () {}; s.remove(); reject(new Error('timeout')); } }, 9000);
+      window[name] = function (data) { if (done) return; done = true; clearTimeout(timer); delete window[name]; s.remove(); resolve(data); };
+      s.onerror = function () { if (done) return; done = true; clearTimeout(timer); delete window[name]; s.remove(); reject(new Error('network')); };
+      s.src = url + '&callback=' + name;
+      document.head.appendChild(s);
+    });
+  }
+  const PROVIDERS = [
+    { name: 'Apple Music', search: function (q) {
+        return jsonp('https://itunes.apple.com/search?term=' + encodeURIComponent(q) + '&country=IN&media=music&entity=song&limit=15').then(function (d) {
+          return (d.results || []).map(function (r) { return { title: r.trackName, artist: r.artistName, album: r.collectionName, preview: r.previewUrl, link: r.trackViewUrl, art: r.artworkUrl100 }; });
+        });
+      } },
+    { name: 'Deezer', search: function (q) {
+        return jsonp('https://api.deezer.com/search?q=' + encodeURIComponent(q) + '&limit=15&output=jsonp').then(function (d) {
+          return (d.data || []).map(function (r) { return { title: r.title, artist: r.artist && r.artist.name, album: r.album && r.album.title, preview: r.preview, link: r.link, art: r.album && r.album.cover_medium }; });
+        });
+      } }
+  ];
+  function pickBest(song, list) {
+    let best = null, bestScore = 0;
+    const own = fold(song.t + ' ' + song.a + ' ' + song.f, false);
+    list.forEach(function (r) {
+      if (!r.preview || !r.title) return;
+      const sim = titleSim(song.t, r.title);
+      const artistHit = song.artists.some(function (a) { return hasName(r.artist || '', a); });
+      const filmHit = !!song.f && (fold((r.album || '') + ' ' + r.title, false).indexOf(fold(song.f, false)) >= 0);
+      let score;
+      if (sim >= 0.8 && (artistHit || filmHit)) score = sim + (artistHit ? 0.2 : 0) + (filmHit ? 0.2 : 0);
+      else if (sim >= 0.95) score = sim - 0.1;
+      else return;
+      const label = (r.title + ' ' + (r.album || '')).toLowerCase().split(/[^a-z0-9-]+/).filter(function (w) { return own.indexOf(fold(w, false) || '~') < 0; }).join(' ');
+      if (JUNK.test(label)) score -= 0.6;
+      if (score >= 0.8 && score > bestScore) { bestScore = score; best = r; }
+    });
+    return best;
+  }
+  async function resolveSong(song) {
+    const c = store.cache[song.id];
+    if (c && c.preview) return c;
+    const first = song.artists[0];
+    const queries = (song.g === 'indie' || !song.f || song.f === song.t)
+      ? [song.t + ' ' + first, song.t]
+      : [song.t + ' ' + song.f, song.t + ' ' + first, song.t];
+    let unreachable = 0;
+    for (const p of PROVIDERS) {
+      for (const q of queries) {
+        let list;
+        try { list = await p.search(q.replace(/[()?]/g, ' ')); } catch (e) { unreachable++; break; }
+        const hit = pickBest(song, list);
+        if (hit) { const rec = { preview: hit.preview, link: hit.link, art: hit.art, from: p.name, ts: Date.now() }; store.cache[song.id] = rec; save(); return rec; }
+      }
+    }
+    throw new Error(unreachable >= PROVIDERS.length ? 'offline' : 'nomatch');
+  }
+
+  // ---------- audio ----------
+  const Player = {
+    ctx: null, buf: null, el: null, offset: 0, node: null, timer: 0, raf: 0, playing: false, onstate: function () {}, ontick: function () {},
+    async load(url) {
+      this.stop(); this.buf = null; this.el = null; this.offset = 0;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) throw new Error('no web audio');
+        if (!this.ctx) this.ctx = new AC();
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('http ' + res.status);
+        const data = await res.arrayBuffer();
+        const ctx = this.ctx;
+        this.buf = await new Promise(function (ok, bad) { const p = ctx.decodeAudioData(data, ok, bad); if (p && p.catch) p.catch(bad); });
+        // start at the first audible sample so a 0.1s clip is never silence
+        const ch = this.buf.getChannelData(0), lim = Math.min(ch.length, this.buf.sampleRate * 4);
+        let peak = 0; for (let i = 0; i < lim; i += 16) { const v = Math.abs(ch[i]); if (v > peak) peak = v; }
+        const gate = Math.max(0.02, peak * 0.08);
+        for (let k = 0; k < lim; k++) { if (Math.abs(ch[k]) > gate) { this.offset = Math.max(0, k / this.buf.sampleRate - 0.005); break; } }
+      } catch (e) {
+        // preview host did not allow a direct download: fall back to a plain audio element
+        this.buf = null;
+        const el = new Audio(); el.preload = 'auto';
+        await new Promise(function (ok, bad) {
+          const t = setTimeout(function () { bad(new Error('audio timeout')); }, 12000);
+          el.addEventListener('canplay', function () { clearTimeout(t); ok(); }, { once: true });
+          el.addEventListener('error', function () { clearTimeout(t); bad(new Error('audio error')); }, { once: true });
+          el.src = url; el.load();
+        });
+        this.el = el;
+      }
+    },
+    ready() { return !!(this.buf || this.el); },
+    async play(dur) {
+      this.stop();
+      const self = this;
+      let t0 = 0, clock;
+      if (this.buf) {
+        const ctx = this.ctx;
+        if (ctx.state !== 'running') { try { await ctx.resume(); } catch (e) {} }
+        dur = Math.min(dur, this.buf.duration - this.offset);
+        const src = ctx.createBufferSource(), gain = ctx.createGain();
+        src.buffer = this.buf; src.connect(gain); gain.connect(ctx.destination);
+        const now = ctx.currentTime + 0.02;
+        gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(1, now + 0.004);
+        if (dur > 0.06) { gain.gain.setValueAtTime(1, now + dur - 0.01); gain.gain.linearRampToValueAtTime(0, now + dur); }
+        src.start(now, this.offset, dur);
+        src.onended = function () { if (self.node === src) self.stop(); };
+        this.node = src; t0 = now; clock = function () { return ctx.currentTime - t0; };
+      } else if (this.el) {
+        const el = this.el;
+        try { el.currentTime = 0; } catch (e) {}
+        try { await el.play(); } catch (e) { return; }
+        t0 = performance.now(); clock = function () { return (performance.now() - t0) / 1000; };
+        this.timer = setTimeout(function () { self.stop(); }, dur * 1000);
+      } else return;
+      this.playing = true; this.onstate(true);
+      (function tick() { if (!self.playing) return; self.ontick(Math.max(0, Math.min(dur, clock())), dur); self.raf = requestAnimationFrame(tick); })();
+    },
+    stop() {
+      if (this.node) { const n = this.node; this.node = null; try { n.onended = null; n.stop(); } catch (e) {} }
+      if (this.el) { try { this.el.pause(); } catch (e) {} }
+      clearTimeout(this.timer); cancelAnimationFrame(this.raf);
+      if (this.playing) { this.playing = false; this.onstate(false); }
+    },
+    length() { return this.buf ? this.buf.duration - this.offset : (this.el && isFinite(this.el.duration) ? this.el.duration : 30); }
+  };
+
+  // ---------- game state ----------
+  const $ = function (id) { return document.getElementById(id); };
+  const G = { mode: store.mode, genre: store.genre, song: null, tries: [], done: false, won: false, track: null, phase: 'loading', seen: [], token: 0, picked: null };
+  if (!POOLS[G.genre]) G.genre = 'mix';
+
+  function dailyRec(genre) { const d = today(); store.daily[d] = store.daily[d] || {}; return store.daily[d][genre]; }
+  function persistDaily() {
+    if (G.mode !== 'daily' || !G.song) return;
+    const d = today(); store.daily[d] = store.daily[d] || {};
+    store.daily[d][G.genre] = { sid: G.song.id, tries: G.tries, done: G.done, won: G.won };
+    save();
+  }
+
+  async function startRound() {
+    const token = ++G.token;
+    Player.stop();
+    G.song = null; G.tries = []; G.done = false; G.won = false; G.track = null; G.phase = 'loading'; G.picked = null;
+    let candidates;
+    if (G.mode === 'daily') {
+      const rec = dailyRec(G.genre);
+      if (rec && BY_ID[rec.sid]) { candidates = [BY_ID[rec.sid]]; G.tries = rec.tries || []; G.done = !!rec.done; G.won = !!rec.won; }
+      else candidates = dailyOrder(G.genre, today()).slice(0, 8);
+    } else {
+      const pool = POOLS[G.genre].filter(function (s) { return G.seen.indexOf(s.id) < 0; });
+      const from = pool.length ? pool : POOLS[G.genre];
+      candidates = from.slice().sort(function () { return Math.random() - 0.5; }).slice(0, 8);
+    }
+    render();
+    let offline = false;
+    for (const song of candidates) {
+      try {
+        const track = await resolveSong(song);
+        if (token !== G.token) return;
+        await Player.load(track.preview);
+        if (token !== G.token) return;
+        G.song = song; G.track = track; G.phase = 'ready';
+        if (G.mode === 'free') { G.seen.push(song.id); if (G.seen.length > 60) G.seen.shift(); }
+        persistDaily(); render(); return;
+      } catch (e) {
+        if (token !== G.token) return;
+        delete store.cache[song.id];
+        if (e.message === 'offline') { offline = true; break; }
+      }
+    }
+    G.phase = offline ? 'offline' : 'nomatch';
+    render();
+  }
+
+  function clipLen() { return STEPS[Math.min(G.tries.length, MAX_TRIES - 1)]; }
+
+  function judge(guess) {
+    const s = G.song;
+    if (guess.id === s.id) return { k: 'correct' };
+    const sameSinger = guess.artists.filter(function (a) { return s.artists.some(function (b) { return fold(a) === fold(b); }); })[0];
+    if (sameSinger) return { k: 'close', why: 'Right singer: ' + sameSinger };
+    if (s.f && guess.f && fold(s.f) === fold(guess.f)) return { k: 'close', why: 'Right ' + (s.g === 'indie' ? 'album' : 'film') + ': ' + s.f };
+    return { k: 'wrong' };
+  }
+
+  function addTry(t) {
+    Player.stop();
+    G.tries.push(t);
+    if (t.k === 'correct') finish(true);
+    else if (G.tries.length >= MAX_TRIES) finish(false);
+    else { persistDaily(); render(); }
+  }
+  function guess(id) {
+    if (G.done || G.phase !== 'ready') return;
+    const g = BY_ID[id]; if (!g) return;
+    if (G.tries.some(function (t) { return t.id === id; })) { toast('You already tried that one'); return; }
+    const v = judge(g);
+    G.picked = null;
+    addTry({ k: v.k, id: id, why: v.why || '' });
+    if (v.k === 'close') toast(v.why + '. Wrong song.');
+  }
+  function skip() { if (G.done || G.phase !== 'ready') return; G.picked = null; addTry({ k: 'skip' }); }
+
+  function finish(won) {
+    G.done = true; G.won = won;
+    const n = G.tries.length;
+    if (G.mode === 'daily') {
+      const st = store.stats.daily, d = today();
+      st.played++;
+      if (won) {
+        st.won++; st.dist[n - 1]++;
+        if (st.lastWin !== d) { st.streak = (st.lastWin === d - 1) ? st.streak + 1 : 1; st.lastWin = d; }
+        if (st.streak > st.best) st.best = st.streak;
+      }
+      persistDaily();
+    } else {
+      const f = store.stats.free; f.played++;
+      if (won) { f.won++; f.streak++; if (f.streak > f.best) f.best = f.streak; } else f.streak = 0;
+      save();
+    }
+    render();
+  }
+
+  // ---------- rendering ----------
+  function genreInfo(id) { return GENRES.filter(function (g) { return g.id === id; })[0]; }
+
+  function renderPickers() {
+    Array.prototype.forEach.call($('modes').children, function (b) { b.setAttribute('aria-selected', String(b.dataset.mode === G.mode)); });
+    const day = store.daily[today()] || {};
+    $('genres').innerHTML = GENRES.map(function (g) {
+      const rec = G.mode === 'daily' ? day[g.id] : null;
+      const tick = rec && rec.done ? '<span class="tick" aria-label="' + (rec.won ? 'solved' : 'missed') + '">' + (rec.won ? '\u2713' : '\u2715') + '</span>' : '';
+      return '<button role="tab" type="button" data-genre="' + g.id + '" aria-selected="' + (g.id === G.genre) + '">' + esc(g.name) + tick + '</button>';
+    }).join('');
+  }
+
+  function renderTape() {
+    const g = genreInfo(G.genre);
+    $('tapeTitle').textContent = g.name;
+    $('tapeSub').textContent = g.sub;
+    $('tapeSide').textContent = G.mode === 'daily' ? 'Daily no. ' + (today() - EPOCH_DAY + 1) : 'Free play';
+    const used = G.done ? 1 : G.tries.length / MAX_TRIES;
+    $('spoolL').style.setProperty('--amt', String(1 - used));
+    $('spoolR').style.setProperty('--amt', String(used));
+    const open = G.done ? MAX_TRIES : G.tries.length + 1;
+    $('ladder').innerHTML = STEPS.map(function (s, i) {
+      const cls = (i < open ? 'open' : '') + (!G.done && i === G.tries.length ? ' now' : '');
+      return '<li class="' + cls + '"><i></i><span>' + fmt(s) + '</span></li>';
+    }).join('');
+  }
+  function paintProgress(t) {
+    const cells = $('ladder').children;
+    for (let i = 0; i < cells.length; i++) {
+      const lo = i ? STEPS[i - 1] : 0, hi = STEPS[i];
+      const f = t <= lo ? 0 : t >= hi ? 1 : (t - lo) / (hi - lo);
+      cells[i].firstChild.style.width = (f * 100) + '%';
+      cells[i].classList.toggle('lit', f > 0.5);
+    }
+  }
+
+  function renderPlay() {
+    const b = $('play'), ready = G.phase === 'ready';
+    b.disabled = !ready;
+    $('icoPlay').hidden = Player.playing; $('icoStop').hidden = !Player.playing;
+    b.setAttribute('aria-label', Player.playing ? 'Stop' : 'Play clip');
+    if (G.phase === 'loading') { $('playTitle').textContent = 'Cueing the tape'; $('playNote').textContent = 'Finding the preview for this round.'; }
+    else if (!ready) { $('playTitle').textContent = 'No clip loaded'; $('playNote').textContent = ''; }
+    else if (G.done) { $('playTitle').textContent = 'Play the full preview'; $('playNote').textContent = 'About ' + Math.round(Player.length()) + ' seconds.'; }
+    else {
+      $('playTitle').textContent = 'Play ' + fmt(clipLen());
+      $('playNote').textContent = 'Try ' + (G.tries.length + 1) + ' of ' + MAX_TRIES + '. Replay as often as you like.';
+    }
+  }
+
+  function renderHints() {
+    const out = [];
+    if (G.song && !G.done) {
+      const misses = G.tries.length;
+      if (misses >= 3) out.push('<span class="hint">Era <b>' + (Math.floor(G.song.y / 10) * 10) + 's</b></span>');
+      if (misses >= 5) {
+        if (G.song.g !== 'indie' && G.song.f) out.push('<span class="hint">Film starts with <b>' + esc(G.song.f.replace(/^the /i, '').charAt(0).toUpperCase()) + '</b></span>');
+        else out.push('<span class="hint">Singer starts with <b>' + esc(G.song.artists[0].charAt(0).toUpperCase()) + '</b></span>');
+      }
+    }
+    $('hints').innerHTML = out.join('');
+  }
+
+  function renderTries() {
+    let html = '';
+    for (let i = 0; i < MAX_TRIES; i++) {
+      const t = G.tries[i];
+      if (!t) { html += '<li class="' + (!G.done && i === G.tries.length && G.phase === 'ready' ? 'next' : '') + '"><span class="t-main"></span><span class="t-len">' + fmt(STEPS[i]) + '</span></li>'; continue; }
+      if (t.k === 'skip') { html += '<li class="skip"><span class="t-main"><span class="t-title">Skipped</span></span><span class="t-len">' + fmt(STEPS[i]) + '</span></li>'; continue; }
+      const s = BY_ID[t.id] || { t: 'Unknown song', a: '' };
+      const note = t.k === 'close' ? t.why : t.k === 'correct' ? 'Correct' : s.a;
+      html += '<li class="' + t.k + '"><span class="t-main"><span class="t-title">' + esc(s.t) + '</span><span class="t-note">' + esc(note) + '</span></span><span class="t-len">' + fmt(STEPS[i]) + '</span></li>';
+    }
+    $('tries').innerHTML = html;
+  }
+
+  let countdownTimer = 0;
+  function renderPanel() {
+    clearInterval(countdownTimer);
+    const p = $('panel');
+    if (G.phase === 'loading') { p.innerHTML = ''; return; }
+    if (G.phase === 'offline') {
+      p.innerHTML = '<div class="notice"><h2>Can\'t reach the song previews</h2><p>Dhun streams its clips from Apple and Deezer, and neither answered. This happens offline, behind a strict network filter, or inside an app preview that blocks outside audio. Open this page in a regular browser tab, then try again.</p><button class="btn" type="button" id="retry">Try again</button></div>';
+      $('retry').onclick = startRound; return;
+    }
+    if (G.phase === 'nomatch') {
+      p.innerHTML = '<div class="notice"><h2>No preview for these songs right now</h2><p>The preview service answered, but had no clip for this round\'s picks.</p><button class="btn" type="button" id="retry">Pick another song</button></div>';
+      $('retry').onclick = function () { if (G.mode === 'daily') { G.mode = 'free'; store.mode = 'free'; save(); } startRound(); }; return;
+    }
+    if (G.done) { renderResult(p); return; }
+    const next = G.tries.length + 1 < MAX_TRIES ? 'Skip, hear ' + fmt(STEPS[G.tries.length + 1]) : 'Give up';
+    p.innerHTML =
+      '<div class="field"><label class="sr" for="q">Search for a song</label>' +
+      '<input id="q" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search a song, singer or film" role="combobox" aria-expanded="false" aria-controls="sug">' +
+      '<ul class="suggest" id="sug" role="listbox" hidden></ul></div>' +
+      '<div class="actions"><button class="btn ghost" type="button" id="skip">' + next + '</button><button class="btn" type="button" id="go" disabled>Lock in guess</button></div>';
+    wireForm();
+  }
+
+  function renderResult(p) {
+    const s = G.song, n = G.tries.length, tr = G.track || {};
+    const kicker = G.won ? 'Sahi jawab. You got it in ' + fmt(STEPS[n - 1]) + (n === 1 ? ', on the first try.' : ', on try ' + n + '.') : 'Not this time. The song was:';
+    const art = tr.art ? '<img class="result-art" src="' + esc(tr.art) + '" alt="" onerror="this.remove()">' : '';
+    const again = G.mode === 'daily' ? 'Keep going in free play' : 'Next song';
+    p.innerHTML = '<div class="result"><p class="result-kicker ' + (G.won ? 'win' : 'loss') + '">' + kicker + '</p>' +
+      '<div class="result-song">' + art + '<div><h2 class="result-title">' + esc(s.t) + '</h2><p class="result-by">' + esc(s.a) + (s.f && s.f !== s.t ? '<br>' + esc(s.f) + ', ' + s.y : '<br>' + s.y) + '</p></div></div>' +
+      '<div class="actions"><button class="btn ghost" type="button" id="share">Share result</button><button class="btn" type="button" id="again">' + again + '</button></div>' +
+      '<p class="result-foot">' + (tr.link ? '<a href="' + esc(tr.link) + '" target="_blank" rel="noopener">Open in ' + esc(tr.from) + '</a>' : '<span></span>') +
+      (G.mode === 'daily' ? '<span id="count"></span>' : '<span>Free play streak ' + store.stats.free.streak + '</span>') + '</p></div>';
+    $('share').onclick = share;
+    $('again').onclick = function () { if (G.mode === 'daily') setMode('free'); else startRound(); };
+    if (G.mode === 'daily') {
+      const tick = function () {
+        const left = DAY - ((Date.now() + IST_OFFSET) % DAY), h = Math.floor(left / 3600000), m = Math.floor(left % 3600000 / 60000), sec = Math.floor(left % 60000 / 1000);
+        const el = $('count'); if (!el) { clearInterval(countdownTimer); return; }
+        el.textContent = 'Next daily in ' + h + 'h ' + String(m).padStart(2, '0') + 'm ' + String(sec).padStart(2, '0') + 's';
+      };
+      tick(); countdownTimer = setInterval(tick, 1000);
+    }
+  }
+
+  function render() { renderPickers(); renderTape(); renderPlay(); renderHints(); renderPanel(); renderTries(); paintProgress(0); }
+
+  // ---------- search box ----------
+  const INDEX = SONGS.map(function (s) {
+    return { s: s, t: fold(s.t), tw: fold(s.t).split(' '), aw: fold(s.a).split(' '), fw: fold(s.f).split(' ') };
+  });
+  function find(q) {
+    const k = fold(q); if (k.length < 2) return [];
+    const words = k.split(' '), out = [];
+    INDEX.forEach(function (e) {
+      let score = 0;
+      for (const w of words) {
+        let m = 0;
+        if (e.tw.some(function (x) { return x.indexOf(w) === 0; })) m = 3;
+        else if (e.t.replace(/ /g, '').indexOf(w) >= 0) m = 2;
+        else if (e.aw.some(function (x) { return x.indexOf(w) === 0; })) m = 1.5;
+        else if (e.fw.some(function (x) { return x.indexOf(w) === 0; })) m = 1;
+        if (!m) return;
+        score += m;
+      }
+      if (e.t.indexOf(k) === 0) score += 4;
+      out.push([score - e.t.length * 0.01, e.s]);
+    });
+    out.sort(function (a, b) { return b[0] - a[0]; });
+    return out.slice(0, 8).map(function (x) { return x[1]; });
+  }
+
+  function wireForm() {
+    const q = $('q'), sug = $('sug'), go = $('go');
+    let items = [], cur = -1;
+    function close() { sug.hidden = true; q.setAttribute('aria-expanded', 'false'); cur = -1; }
+    function paint() {
+      if (!items.length) { sug.innerHTML = '<li class="none">No song by that name in Dhun yet.</li>'; }
+      else sug.innerHTML = items.map(function (s, i) { return '<li role="option" data-id="' + s.id + '" aria-selected="' + (i === cur) + '"><span class="s-t">' + esc(s.t) + '</span><span class="s-a">' + esc(byline(s)) + '</span></li>'; }).join('');
+      sug.hidden = false; q.setAttribute('aria-expanded', 'true');
+    }
+    function choose(s) { G.picked = s.id; q.value = s.t + ', ' + s.artists[0]; go.disabled = false; close(); }
+    q.addEventListener('input', function () {
+      G.picked = null; go.disabled = true; cur = -1;
+      if (fold(q.value).length < 2) { close(); return; }
+      items = find(q.value); paint();
+    });
+    q.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (sug.hidden || !items.length) return;
+        e.preventDefault(); cur = (cur + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; paint();
+        const el = sug.children[cur]; if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!sug.hidden && items.length) choose(items[Math.max(cur, 0)]);
+        else if (G.picked) guess(G.picked);
+      } else if (e.key === 'Escape') close();
+    });
+    sug.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    sug.addEventListener('click', function (e) { const li = e.target.closest('li[data-id]'); if (li) choose(BY_ID[li.dataset.id]); });
+    q.addEventListener('blur', function () { setTimeout(close, 150); });
+    go.onclick = function () { if (G.picked) guess(G.picked); };
+    $('skip').onclick = skip;
+  }
+
+  // ---------- share, stats, toast ----------
+  function shareText() {
+    const marks = { skip: '\u2B1B', wrong: '\uD83D\uDFE5', close: '\uD83D\uDFE8', correct: '\uD83D\uDFE9' };
+    let row = G.tries.map(function (t) { return marks[t.k]; }).join('');
+    for (let i = G.tries.length; i < MAX_TRIES; i++) row += '\u2B1C';
+    const head = G.mode === 'daily' ? 'Dhun daily no. ' + (today() - EPOCH_DAY + 1) + ', ' + genreInfo(G.genre).name : 'Dhun free play, ' + genreInfo(G.genre).name;
+    const line = G.won ? 'Named it from ' + fmt(STEPS[G.tries.length - 1]) : 'Missed it';
+    const url = /^https?:/.test(location.protocol) ? '\n' + location.origin + location.pathname : '';
+    return head + '\n' + row + '\n' + line + url;
+  }
+  async function share() {
+    const text = shareText();
+    try { if (navigator.share && /Mobi|Android|iPhone|iPad/.test(navigator.userAgent)) { await navigator.share({ text: text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(text); toast('Result copied'); }
+    catch (e) {
+      const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e2) {} ta.remove();
+      toast(ok ? 'Result copied' : 'Copying is blocked here');
+    }
+  }
+  function renderStats() {
+    const d = store.stats.daily, f = store.stats.free, t = today();
+    const streak = d.lastWin >= t - 1 ? d.streak : 0;
+    const pct = d.played ? Math.round(100 * d.won / d.played) : 0;
+    const top = Math.max(1, Math.max.apply(null, d.dist), d.played - d.won);
+    const last = G.mode === 'daily' && G.done && G.won ? G.tries.length - 1 : -1;
+    let bars = d.dist.map(function (c, i) { return '<div><span>' + fmt(STEPS[i]) + '</span><i class="' + (i === last ? 'hit' : '') + '" style="width:' + Math.max(8, 100 * c / top) + '%">' + c + '</i></div>'; }).join('');
+    bars += '<div><span>Missed</span><i style="width:' + Math.max(8, 100 * (d.played - d.won) / top) + '%">' + (d.played - d.won) + '</i></div>';
+    $('statsBody').innerHTML =
+      '<p><b>Daily songs</b></p><div class="nums"><div><b>' + d.played + '</b><span>Played</span></div><div><b>' + pct + '%</b><span>Named</span></div><div><b>' + streak + '</b><span>Day streak</span></div><div><b>' + d.best + '</b><span>Best streak</span></div></div>' +
+      '<p class="fine">Clip length you named each daily song from</p><div class="dist">' + bars + '</div>' +
+      '<p><b>Free play</b></p><div class="nums"><div><b>' + f.played + '</b><span>Played</span></div><div><b>' + (f.played ? Math.round(100 * f.won / f.played) : 0) + '%</b><span>Named</span></div><div><b>' + f.streak + '</b><span>In a row</span></div><div><b>' + f.best + '</b><span>Best run</span></div></div>' +
+      '<p class="fine">Stats live in this browser only.</p>';
+  }
+  let toastTimer = 0;
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 2600); }
+
+  // ---------- wiring ----------
+  function setMode(m) { if (m === G.mode) return; G.mode = m; store.mode = m; save(); startRound(); }
+  $('modes').addEventListener('click', function (e) { const b = e.target.closest('button[data-mode]'); if (b) setMode(b.dataset.mode); });
+  $('genres').addEventListener('click', function (e) {
+    const b = e.target.closest('button[data-genre]'); if (!b || b.dataset.genre === G.genre) return;
+    G.genre = b.dataset.genre; store.genre = G.genre; save(); startRound();
+  });
+  $('play').addEventListener('click', function () {
+    if (G.phase !== 'ready') return;
+    if (Player.playing) { Player.stop(); return; }
+    Player.play(G.done ? Player.length() : clipLen());
+  });
+  Player.onstate = function (on) { $('tape').classList.toggle('is-playing', on); renderPlay(); if (!on) paintProgress(0); };
+  Player.ontick = function (t) { paintProgress(t); };
+  document.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' && !/INPUT|TEXTAREA|BUTTON/.test(document.activeElement.tagName) && !document.querySelector('dialog[open]')) { e.preventDefault(); $('play').click(); }
+  });
+  function openDlg(d) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+  $('btnHelp').onclick = function () { openDlg($('dlgHelp')); };
+  $('btnStats').onclick = function () { renderStats(); openDlg($('dlgStats')); };
+  Array.prototype.forEach.call(document.querySelectorAll('dialog'), function (d) {
+    d.addEventListener('click', function (e) { if (e.target === d || e.target.hasAttribute('data-close')) { if (d.close) d.close(); else d.removeAttribute('open'); } });
+  });
+
+  window.__dhun = { G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText };
+
+  startRound();
+  if (!store.help) { store.help = true; save(); openDlg($('dlgHelp')); }
+})();
+</script>
+</body>
+</html>
