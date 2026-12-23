@@ -231,11 +231,11 @@
   function setSrc(a, url) { if (a._url !== url) { a.src = url; a._url = url; } else { try { a.currentTime = 0; } catch (e) {} } }
 
   // Preview audio is fetched and decoded once, then kept so later rounds start instantly.
-  const BYTES = new Map(), DECODED = new Map();
+  const BYTES = new Map(), DECODED = new Map(), TYPES = new Map();
   function trim(map, keep) { while (map.size > keep) map.delete(map.keys().next().value); }
   function getBytes(url) {
     if (!BYTES.has(url)) {
-      const p = fetch(url).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); });
+      const p = fetch(url).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); TYPES.set(url, r.headers.get('content-type') || 'audio/mp4'); return r.arrayBuffer(); });
       BYTES.set(url, p); p.catch(function () { BYTES.delete(url); }); trim(BYTES, 12);
     }
     return BYTES.get(url);
@@ -263,9 +263,12 @@
     async load(url) {
       this.stop(); this.buf = null; this.el = null; this.offset = 0;
       Object.keys(this.urls).forEach(function (k) { URL.revokeObjectURL(Player.urls[k]); }); this.urls = {};
+      if (this.fullUrl) { URL.revokeObjectURL(this.fullUrl); this.fullUrl = null; }
       try {
         const d = await getDecoded(url);
         this.buf = d.buf; this.offset = d.offset; this.mode = 'buffer';
+        // the untouched preview file, for playing the whole thing once the round is over
+        try { this.fullUrl = URL.createObjectURL(new Blob([await getBytes(url)], { type: TYPES.get(url) || 'audio/mp4' })); } catch (e) {}
       } catch (e) {
         // preview could not be downloaded and decoded here: fall back to streaming it in a plain audio element
         this.buf = null;
@@ -294,15 +297,16 @@
       return this.urls[key];
     },
     prepare(dur) { if (this.buf) { try { this.clipUrl(Math.min(dur, this.buf.duration - this.offset)); } catch (e) {} } },
-    play(dur) {
+    play(dur, whole) {
       this.stop();
       const self = this, turn = this.turn;
       if (this.buf) {
-        dur = Math.min(dur, this.buf.duration - this.offset);
+        const full = whole && this.fullUrl, lead = full ? 0 : LEAD;
+        dur = full ? this.buf.duration : Math.min(dur, this.buf.duration - this.offset);
         const a = audioEl('clip');
-        setSrc(a, this.clipUrl(dur));
+        setSrc(a, full ? this.fullUrl : this.clipUrl(dur));
         this.a = a;
-        const tick = function () { if (!self.playing || turn !== self.turn) return; self.ontick(Math.max(0, Math.min(dur, a.currentTime - LEAD)), dur); self.raf = requestAnimationFrame(tick); };
+        const tick = function () { if (!self.playing || turn !== self.turn) return; self.ontick(Math.max(0, Math.min(dur, a.currentTime - lead)), dur); self.raf = requestAnimationFrame(tick); };
         a.onplaying = function () { if (turn !== self.turn || self.playing) return; self.playing = true; self.onstate(true); tick(); };
         a.onended = function () { if (turn === self.turn) self.stop(); };
         const p = a.play();   // called straight from the tap, with nothing awaited first
@@ -333,7 +337,7 @@
       clearTimeout(this.timer); cancelAnimationFrame(this.raf);
       if (this.playing) { this.playing = false; this.onstate(false); }
     },
-    length() { return this.buf ? this.buf.duration - this.offset : (this.el && isFinite(this.el.duration) ? this.el.duration : 30); }
+    length() { return this.buf ? this.buf.duration : (this.el && isFinite(this.el.duration) ? this.el.duration : 30); }
   };
 
   window.__dhun = {};
@@ -647,11 +651,13 @@
       return '<li class="' + cls + '"><i></i><span>' + fmt(s) + '</span></li>';
     }).join('');
   }
-  function paintProgress(t) {
-    const cells = $('ladder').children;
+  function mmss(t) { t = Math.floor(t); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
+  function paintProgress(t, total) {
+    const cells = $('ladder').children, whole = G.done && total > 0;
+    if (whole && Player.playing) $('playNote').textContent = mmss(t) + ' of ' + mmss(total);
     for (let i = 0; i < cells.length; i++) {
       const lo = i ? STEPS[i - 1] : 0, hi = STEPS[i];
-      const f = t <= lo ? 0 : t >= hi ? 1 : (t - lo) / (hi - lo);
+      const f = whole ? Math.max(0, Math.min(1, t / total * cells.length - i)) : t <= lo ? 0 : t >= hi ? 1 : (t - lo) / (hi - lo);
       cells[i].firstChild.style.width = (f * 100) + '%';
       cells[i].classList.toggle('lit', f > 0.5);
     }
@@ -664,7 +670,7 @@
     b.setAttribute('aria-label', Player.playing ? 'Stop' : 'Play clip');
     if (G.phase === 'loading') { $('playTitle').textContent = 'Cueing the tape'; $('playNote').textContent = 'Finding the preview for this round.'; }
     else if (!ready) { $('playTitle').textContent = 'No clip loaded'; $('playNote').textContent = ''; }
-    else if (G.done) { $('playTitle').textContent = 'Play the ' + Math.round(Player.length()) + '-second preview'; $('playNote').textContent = 'For the whole song, use the links on the card below.'; }
+    else if (G.done) { $('playTitle').textContent = Player.playing ? 'Playing the full preview' : 'Play the full ' + Math.round(Player.length()) + '-second preview'; if (!Player.playing) $('playNote').textContent = 'The whole clip, start to finish. For the whole song, use the links below.'; }
     else {
       $('playTitle').textContent = 'Play ' + fmt(clipLen());
       $('playNote').textContent = 'Try ' + (G.tries.length + 1) + ' of ' + MAX_TRIES + '. Replay as often as you like.';
@@ -724,10 +730,10 @@
   function fullLinks(song) {
     const q = encodeURIComponent(song.t.replace(/\(.*?\)/g, '').trim() + ' ' + (FILM_GENRES[song.g] && song.f ? song.f : song.artists[0]));
     return [
+      ['YouTube Music', 'https://music.youtube.com/search?q=' + q],
       ['YouTube', 'https://www.youtube.com/results?search_query=' + q],
       ['Spotify', 'https://open.spotify.com/search/' + q],
-      ['Apple Music', 'https://music.apple.com/in/search?term=' + q],
-      ['JioSaavn', 'https://www.jiosaavn.com/search/' + q]
+      ['Apple Music', 'https://music.apple.com/in/search?term=' + q]
     ];
   }
   function renderResult(p) {
@@ -758,7 +764,7 @@
   function render() {
     renderPickers(); renderTape(); renderPlay(); renderHints(); renderPanel(); renderTries(); paintProgress(0);
     clearTimeout(prepTimer);
-    if (G.phase === 'ready') prepTimer = setTimeout(function () { Player.prepare(G.done ? Player.length() : clipLen()); }, 30);
+    if (G.phase === 'ready' && !G.done) prepTimer = setTimeout(function () { Player.prepare(clipLen()); }, 30);
   }
 
   // ---------- search box ----------
@@ -867,10 +873,10 @@
     if (G.phase !== 'ready') return;
     if (Player.playing) { Player.stop(); return; }
     stopFx();
-    Player.play(G.done ? Player.length() : clipLen());
+    Player.play(G.done ? Player.length() : clipLen(), G.done);
   });
   Player.onstate = function (on) { $('tape').classList.toggle('is-playing', on); renderPlay(); if (!on) paintProgress(0); };
-  Player.ontick = function (t) { paintProgress(t); };
+  Player.ontick = function (t, total) { paintProgress(t, total); };
   document.addEventListener('keydown', function (e) {
     if (e.code === 'Space' && !/INPUT|TEXTAREA|BUTTON/.test(document.activeElement.tagName) && !document.querySelector('dialog[open]')) { e.preventDefault(); $('play').click(); }
   });
