@@ -2,7 +2,7 @@
 
 Name the Hindi song from a sliver of sound. The first clip is 0.1 seconds; every miss or skip opens a longer one (0.5s, 1s, 3s, 7s, 15s). Six tries.
 
-- Genres: Sadabahar (1950s to 80s), 90s and 2000s, Naya Bollywood, Indie and Pop, plus a Mix of all four.
+- Genres: Sadabahar (1950s to 80s), 90s and 2000s, Naya Bollywood, Indie and Pop, Punjabi Hits, Desi Hip-Hop, plus a Mix of them all.
 - Modes: one daily song per genre (new at midnight IST) and endless free play.
 - Dhun hosts no music. Clips are the official 30-second previews, streamed from the iTunes Search API with Deezer as a backup.
 
@@ -50,3 +50,7 @@ A round's whole 30-second preview is downloaded and decoded when the round is cu
 ## How sound is played
 
 Every sound goes out through a plain `<audio>` element started directly from a tap. Song clips are cut to the exact length (0.1s, 0.5s and so on) as small in-memory WAV files, and the built-in tunes are rendered to WAV once at load. The Web Audio API is used only offline, for decoding and rendering, because iPhones silence a live Web Audio context when the page is backgrounded and do not always bring it back.
+
+## How free play picks songs
+
+The game remembers what has been played in this browser, across sessions and across genres. A song does not return until the songs you have not yet heard in that genre are used up, and after that the longest-ago ones come first. The order is shuffled with the browser's secure random source and spaced so the same singer or film does not come up twice in a row. Today's daily songs are kept out of free play, and the Mix daily is never the same song as another genre's daily.

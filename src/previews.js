@@ -260,4 +260,86 @@ naya68:'221|7aaefd06-7082-9f9e-e0b4-6cc37bdbf3e0|z2w1vy8s3hr2r4',//O Maahi~Prita
 naya69:'221|348d6342-2c35-bf31-8131-2c8b3cfe3c09|z38t3zjwn0sxhh',//Tauba Tauba~Karan Aujla
 naya70:'221|71535490-31fe-a429-8113-4dbded06dd4d|z2lj8slru8gltg',//Aaj Ki Raat~Madhubanti Bagchi
 naya71:'211|0e5fa4f9-c67b-31f1-1d1e-4c3e0f86e233|z36teuzpzzt5py',//Sajni~Arijit Singh
+punjabi0:'211|38d57a99-39fc-e901-7c45-fa6260ec83c1|z1pezb6exnj03p',//Lover~Diljit Dosanjh
+punjabi1:'221|38124195-4bd9-1fc7-fe40-f793ee38d163|z34q6rm3brepfk',//Born to Shine~Diljit Dosanjh
+punjabi2:'221|ba5c5769-536b-1884-dfbf-5930cab13332|z1muf0uflqmf22',//G.O.A.T.~Diljit Dosanjh
+punjabi3:'221|96c4ded2-f00d-ff2a-4c2e-2e00548d4882|z1ztsw2ptmihf2',//Do You Know~Diljit Dosanjh
+punjabi4:'211|241f5168-762b-7706-bcc2-135ed487d725|z396eys5s1l76u',//Proper Patola~Diljit Dosanjh
+punjabi5:'211|56c519e4-d253-0ed4-4c6a-ca880bf39459|z3uhonl0i1l86b',//5 Taara~Diljit Dosanjh
+punjabi6:'211|618305fa-7e9b-12fc-f0e6-698d6eba6ca6|zzkyjb85yzrgu',//Laembadgini~Diljit Dosanjh
+punjabi7:'211|977469be-a9d5-35a7-80ad-ebe12a799ccc|z6451sup4e6ef',//Brown Munde~AP Dhillon
+punjabi8:'221|e884c82f-7136-54d8-6754-6b45c6968f29|z2h3bkcn7bk4ot',//Excuses~AP Dhillon
+punjabi9:'221|41c34d2f-5a4b-93c6-2fed-2065a69f3fb9|z2ojorwi5coy32',//Insane~AP Dhillon
+punjabi10:'211|fb36c1f3-e74a-9ca7-c1c5-82146c2ab64f|z1799ufftt4kk4',//Summer High~AP Dhillon
+punjabi11:'211|ff825a62-0478-4166-34a7-fe1b4aa1aad9|z2x2ir45cphn6h',//With You~AP Dhillon
+punjabi12:'221|ce53c38d-ed08-7aa7-b086-a11e4c1576ef|z202tdcnuwqx1m',//Softly~Karan Aujla
+punjabi13:'221|de8ad640-b63a-4c66-7fe2-bd554b603890|z1prd9671gpjlz',//On Top~Karan Aujla
+punjabi14:'211|0008c7dc-841d-dbb0-0b4d-ac549e215340|z1helmru0hq4s8',//Chitta Kurta~Karan Aujla
+punjabi16:'211|cf6fb600-051d-66f2-4acb-df0259000b60|z2rr3lsj2cmehr',//So High~Sidhu Moose Wala
+punjabi17:'211|48085420-f785-c5fc-81d1-9dc216ac9bfd|z1d3szr5r01n75',//295~Sidhu Moose Wala
+punjabi18:'221|7350a22e-c82f-5f73-a5ab-f6ebfaeb740b|z3dpa1le3c4252',//Same Beef~Bohemia
+punjabi19:'211|f9dbbefa-0600-ad3f-6a71-32d17c9e7040|z19hls3lxiczbo',//The Last Ride~Sidhu Moose Wala
+punjabi20:'221|f3879c71-7f85-16c4-356b-4e9212b622bc|z2e6x78plu1yzk',//Legend~Sidhu Moose Wala
+punjabi21:'211|6975f271-0109-ce08-2578-863a40ff0fa9|z3ogf3c0xqhtt3',//Jatt Da Muqabala~Sidhu Moose Wala
+punjabi22:'125|fd1b3e9d-e52b-4655-d7a0-aeeb76a7ff19|z3suzkqs2ijp3u',//High Rated Gabru~Guru Randhawa
+punjabi23:'211|cdb787cb-edaf-917b-541c-74730d330d2e|z2juam8fqz0ka3',//Lahore~Guru Randhawa
+punjabi24:'221|aeb50bed-e51e-1d41-9d96-620f15a98520|z1twa5369h25be',//Suit~Guru Randhawa
+punjabi25:'211|16e4d204-f7b1-7307-77b0-49819b00a576|z1ddpe9aoewge4',//Patola~Guru Randhawa
+punjabi26:'115|3f4d3567-6b26-7fde-8faf-534d348f18dc|z3f1u5q63wcpzv',//Ishq Tera~Guru Randhawa
+punjabi27:'211|0cf5f4fd-df54-d64c-da79-d39d3f4bf0c7|z1dayresy2qi2p',//Backbone~Harrdy Sandhu
+punjabi28:'221|a40b97a5-d7fb-00f9-d1f5-a7cef3f0aa09|z1argyt8jd9o0',//Naah~Harrdy Sandhu
+punjabi29:'221|24795fb1-47dd-797c-4117-c2f9944e2da7|z2ieszncz7m07i',//Kya Baat Ay~Harrdy Sandhu
+punjabi30:'211|ed2f02b5-611a-f54d-14f5-d0d7c5ee3ee2|z2ktvjc77pizdk',//Bijlee Bijlee~Harrdy Sandhu
+punjabi31:'221|fd20c9ea-7d75-30ff-e495-fbb863444994|z2gowyftcwz5iy',//Titliaan~Afsana Khan
+punjabi32:'211|1344f9e2-0af2-4b77-e5dc-f394a656b369|z3u5y19vahah18',//Lamberghini~The Doorbeen
+punjabi33:'221|71a476ea-b063-8486-8640-90faa978c35f|zai1boouwbdp2',//Daru Badnaam~Param Singh
+punjabi35:'211|f54460ff-fd9a-8ba5-9b96-c125671653d0|z24pc6scoxvar9',//No Love~Shubh
+punjabi36:'221|5fe98aa5-660a-2f91-b53d-558fdb9ef50b|z18eq1us2bkt7s',//Cheques~Shubh
+punjabi38:'211|b6a09736-5312-7636-f177-661cfc3adf67|z2ht7nnae90by1',//Baller~Shubh
+punjabi39:'125|4f288e45-944b-0658-53b6-7db53739d6a0|zis3u23hegj8u',//Qismat~Ammy Virk
+punjabi40:'221|16479bc2-a34a-0b72-7488-a2261d3eacbb|z1bwhxtkmgyrfj',//Laung Laachi~Mannat Noor
+punjabi41:'221|c9c88c60-6a30-7152-13de-900c2582a828|z2z76147l3hsdf',//Mann Bharrya~B. Praak
+punjabi42:'125|a6e1c318-b724-fe71-3259-3566566e27b7|z14t6yd96fcfns',//Nikle Currant~Jassie Gill
+punjabi43:'221|0194cc3f-7622-0d35-4e72-ca32ad73bfcd|z3p7imwn7qzpok',//Bapu Zimidar~Jassie Gill
+punjabi44:'221|afc58751-93ed-16df-1c04-c2f996f8f633|zojulx608d2ks',//Guitar Sikhda~Jassie Gill
+punjabi45:'211|c5b75f3d-849f-7f3f-937a-d99067d021b1|z1ro3gxa4rt0j7',//Prada~Jass Manak
+punjabi46:'221|7f93abe1-3f14-4363-2797-45b0d66684db|z3epry0irp8yqv',//Lehanga~Jass Manak
+punjabi47:'221|81938954-855b-24b2-41fd-0ff88f2824eb|z1unwz5w8w5q66',//Coka~Sukh-E Muzical Doctorz
+punjabi48:'221|d0475509-63fd-3ce6-aa5e-334c63bb34b0|z2pirhh73o3bul',//All Black~Raftaar
+punjabi50:'125|e617e593-ae3c-4745-6dec-1bea580eedce|z1pha8lj9yszy3',//Wakhra Swag~Navv Inder
+punjabi51:'211|d46ee37a-a315-4364-e4a4-2e83b1d17671|zdxrmapj5s2n',//3 Peg~Sharry Maan
+punjabi52:'211|46bf6d24-4c67-44da-3790-f52ff5a4cae6|z1564h157r6pe9',//Sakhiyaan~Maninder Buttar
+punjabi53:'221|9dd5d62b-d767-5eba-7057-b58afaeeb747|zdo0onvzigiov',//Diamond~Gurnam Bhullar
+punjabi54:'221|6b1992bc-5393-92c3-13a7-f62909e36af1|z3tb9a22vvmi57',//Udaarian~Satinder Sartaaj
+hiphop0:'221|86da908b-9c5c-57c9-d968-d93e4d6db0da|z33jkpqtwjytp1',//Jungli Sher~DIVINE
+hiphop1:'221|fdc403a6-f4f0-8efc-4161-c11bfd424c8f|z2lvpi7zkm1s5m',//Farak~DIVINE
+hiphop2:'221|3f224a77-6500-b898-d6ad-942a21d5ce61|z28vug1p3pbas9',//Kohinoor~DIVINE
+hiphop3:'221|b28f1e90-069c-d7f6-e99e-74617467846e|z1ycp2kkzvy5sy',//Chal Bombay~DIVINE
+hiphop4:'221|3930831a-1421-fa91-14dd-d99dab3c2f45|z3rhfnyl6h617l',//Punya Paap~DIVINE
+hiphop6:'221|ee871a04-807f-de11-fc2c-7470206f5289|z18pq3otoexi5x',//Azadi~Dub Sharma & DIVINE
+hiphop7:'221|8a618261-11f0-bd4b-d31a-5d6e9e953e51|z16ynsbpaf0u7e',//Sher Aaya Sher~DIVINE
+hiphop8:'211|161e8d40-7711-90d1-52e4-b18057219471|z2lxy9f2a1pisc',//Asli Hip Hop~Ranveer Singh
+hiphop9:'211|06f08682-88e3-188a-42ea-2c3d24b7f62f|zgk6co6wivmxb',//Doori~Ranveer Singh
+hiphop11:'211|5c8f4bfa-e3cc-4aae-ccd3-7718791b2d8d|z31rwwa3cp1cf3',//City Slums~Raja Kumari
+hiphop12:'116|48da0f1b-97d5-d824-38ac-ed9e86297498|z1i2egf7am0grd',//Firse Machayenge~Emiway Bantai
+hiphop14:'221|ff442e3a-8cc2-6d53-1b82-908320697c8e|z247y4jm6qsl5j',//Company~Emiway Bantai
+hiphop15:'124|26b79a68-74ba-ee4a-16b8-1fc432a7fad9|z3b3kcm3l0luh4',//Aur Bantai~Emiway Bantai
+hiphop16:'211|25fef4a3-0101-ea6e-c99c-ac343f71bd73|zhoa37qvg1fmq',//Swag Mera Desi~Raftaar
+hiphop17:'125|b0f3bf50-9d09-4967-eb9b-31cd9c98789c|z1vodhhg8ifph3',//Baby Marvake Maanegi~Raftaar
+hiphop18:'211|a3db60ad-1f9a-7b44-88d8-71004f6f9d72|z2dzjojqg3j3ky',//Sheikh Chilli~Raftaar
+hiphop23:'211|7bd5e9b5-fad5-bd9d-5fb0-85a1d7bc2dd1|z2kcq32ao6diww',//Namastute~Seedhe Maut
+hiphop26:'221|82c2300d-f9ba-7293-e399-fdff3c6c84f5|z3e4v9nygpqn28',//Joota Japani~KR$NA
+hiphop27:'211|808b4bbe-5467-e8cd-19e1-b0ccab081e6e|z2d08e5musvwjn',//Mercy~Badshah
+hiphop28:'221|872d403e-a68e-0f7d-97ac-271315cebd97|z1d8v07m0p9k1z',//She Move It Like~Badshah
+hiphop29:'221|c81400a9-6a82-a041-0803-e8dbb3beec3c|z39y6u8nyp7lwh',//Jugnu~Badshah
+hiphop30:'221|b359f871-b61f-99cd-ed47-dfae4342f8a3|z2h0abuqy3jmfn',//Baawla~Badshah
+hiphop31:'211|b77f9661-804c-3da3-6c64-e652b90ed705|z9a4qejgm4vqp',//Dheere Dheere~Yo Yo Honey Singh
+hiphop32:'221|c8f5b656-46d9-1370-76a4-d4aa07fc3ecd|zc2gqvy8osf61',//Love Dose~Yo Yo Honey Singh
+hiphop33:'221|a5b05501-75de-f7fb-da48-1cc2b46d9f10|z1dyky9eqto381',//Angreji Beat~Yo Yo Honey Singh
+hiphop34:'221|bc18bd4b-bafc-f513-5b1f-70ecb3267e80|z2lr052xo0d8yt',//High Heels~Jaz Dhami
+hiphop35:'221|58d95fc7-f4c5-3916-f2e2-4d865108af98|z2a6ltikjsnyux',//Dope Shope~Yo Yo Honey Singh
+hiphop36:'115|1919bf1c-fa07-f104-9db3-89a10cd580fa|z3sv2rs88z5pqx',//Chaar Botal Vodka~Yo Yo Honey Singh
+hiphop37:'221|289c1bcb-9efa-3791-eec5-c2f979611dde|z123k053ep6tod',//Kalaastar~Yo Yo Honey Singh
+hiphop39:'211|8ee0eb54-bc4d-705e-8a43-942d09596c42|z1gs80bhux46i7',//OOPS~King
+hiphop40:'221|53711abb-979b-949a-682d-c3c351030c4a|z1o9qx7ininnxc',//Loser~Dino James
 };
