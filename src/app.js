@@ -12,6 +12,7 @@
   const JUNK = /karaoke|instrumental|remix|lofi|lo-fi|cover|reprise|unplugged|slowed|reverb|mashup|tribute|revisited|recreat|jhankar|revival|medley|8d|ringtone|sped up|acoustic|\blive\b|\bdj\b|dialogue|version|flute|piano|violin|saxophone|\bmix\b|insta|trap|bootleg|edit\b/;
 
   // ---------- catalogue ----------
+  const FILM_GENRES = { retro: 1, y2k: 1, naya: 1 };   // elsewhere the third column is an album, or empty
   const SONGS = [];
   const POOLS = { mix: [] };
   const BAKED = typeof PREVIEWS === 'object' && PREVIEWS ? PREVIEWS : {};
@@ -39,6 +40,7 @@
   });
   const DIAG = [];
   function diag(msg) { DIAG.push(msg); if (DIAG.length > 6) DIAG.shift(); }
+  const LIVE_GENRES = GENRES.filter(function (g) { return POOLS[g.id] && POOLS[g.id].length > 0; });
   const BY_ID = {};
   SONGS.forEach(function (s) { BY_ID[s.id] = s; });
 
@@ -165,7 +167,7 @@
     const c = store.cache[song.id];
     if (c && c.preview) return c;
     const first = song.artists[0];
-    const queries = (song.g === 'indie' || !song.f || song.f === song.t)
+    const queries = (!FILM_GENRES[song.g] || !song.f || song.f === song.t)
       ? [song.t + ' ' + first, song.t]
       : [song.t + ' ' + song.f, song.t + ' ' + first, song.t];
     let unreachable = 0;
@@ -446,7 +448,7 @@
   // ---------- game state ----------
   const $ = function (id) { return document.getElementById(id); };
   const G = { mode: store.mode, genre: store.genre, song: null, tries: [], done: false, won: false, track: null, phase: 'loading', seen: [], token: 0, picked: null };
-  if (!POOLS[G.genre]) G.genre = 'mix';
+  if (!POOLS[G.genre] || !POOLS[G.genre].length) G.genre = 'mix';
 
   function dailyRec(genre) { const d = today(); store.daily[d] = store.daily[d] || {}; return store.daily[d][genre]; }
   function persistDaily() {
@@ -456,17 +458,58 @@
     save();
   }
 
-  // Free play draws from a shuffled queue per genre so the next songs are known and can be loaded early.
+  // Picking songs for free play.
+  // - store.hist remembers what has been played, across sessions and across genres (Mix shares songs with the rest),
+  //   so a song does not come back until the songs not yet heard in that genre are used up.
+  // - The order is shuffled with the browser's secure random source, then spaced so the same singer or film
+  //   does not come up twice in a row.
+  // - Today's daily songs are kept out, so free play never spoils a daily.
+  function rand(n) {
+    try { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; } catch (e) { return Math.floor(Math.random() * n); }
+  }
+  function shuffle(list) { for (let i = list.length - 1; i > 0; i--) { const j = rand(i + 1); const t = list[i]; list[i] = list[j]; list[j] = t; } return list; }
+  function related(a, b) {
+    if (a.f && b.f && fold(a.f) === fold(b.f)) return true;
+    return a.artists.some(function (x) { return b.artists.some(function (y) { return fold(x) === fold(y); }); });
+  }
+  function spaceOut(list) {
+    const out = [], rest = list.slice();
+    while (rest.length) {
+      let at = 0;
+      for (let k = 0; k < Math.min(rest.length, 14); k++) {
+        const clash = out.slice(-2).some(function (p) { return related(p, rest[k]); });
+        if (!clash) { at = k; break; }
+      }
+      out.push(rest.splice(at, 1)[0]);
+    }
+    return out;
+  }
+  function dailyIdsToday() {
+    const ids = {}, day = store.daily[today()] || {};
+    LIVE_GENRES.forEach(function (g) { const rec = day[g.id]; const s = (rec && BY_ID[rec.sid]) || dailyOrder(g.id, today())[0]; if (s) ids[s.id] = 1; });
+    return ids;
+  }
+  function buildQueue(genre) {
+    const hist = store.hist || [], last = {}, dailies = dailyIdsToday();
+    hist.forEach(function (id, i) { last[id] = i; });
+    const pool = POOLS[genre].filter(function (s) { return !dailies[s.id] && (!G.song || s.id !== G.song.id); });
+    const fresh = shuffle(pool.filter(function (s) { return !(s.id in last); }));
+    // heard before: longest-ago first, shuffled in small groups so the order is not a replay of last time
+    const heard = pool.filter(function (s) { return s.id in last; }).sort(function (a, b) { return last[a.id] - last[b.id]; });
+    const older = [];
+    for (let k = 0; k < heard.length; k += 8) shuffle(heard.slice(k, k + 8)).forEach(function (s) { older.push(s); });
+    return spaceOut(fresh).concat(spaceOut(older));
+  }
   const QUEUE = {};
   function queueFor(genre) {
-    const q = QUEUE[genre] = QUEUE[genre] || [];
-    if (q.length < 6) {
-      const skip = q.map(function (s) { return s.id; }).concat(G.seen.slice(-Math.min(40, Math.floor(POOLS[genre].length / 2))));
-      const more = POOLS[genre].filter(function (s) { return skip.indexOf(s.id) < 0; });
-      for (let i = more.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = more[i]; more[i] = more[j]; more[j] = t; }
-      more.forEach(function (s) { q.push(s); });
-    }
-    return q;
+    if (!QUEUE[genre] || QUEUE[genre].length < 6) QUEUE[genre] = buildQueue(genre);
+    return QUEUE[genre];
+  }
+  function markPlayed(song) {
+    const hist = store.hist = (store.hist || []).filter(function (id) { return id !== song.id; });
+    hist.push(song.id); if (hist.length > 600) hist.splice(0, hist.length - 600);
+    save();
+    Object.keys(QUEUE).forEach(function (g) { QUEUE[g] = QUEUE[g].filter(function (s) { return s.id !== song.id; }); });   // drop it from every genre's queue
   }
   let aheadTimer = 0;
   function loadAhead() {
@@ -477,7 +520,7 @@
       next.forEach(function (s, i) { (i === 0 ? getDecoded(s.p) : getBytes(s.p)).catch(function () {}); });   // next one ready to play, two more downloaded
       if (lite) return;
       // one song for every other genre, download only, so switching genre is quick too
-      GENRES.forEach(function (g) {
+      LIVE_GENRES.forEach(function (g) {
         if (g.id === G.genre) return;
         const rec = G.mode === 'daily' ? dailyRec(g.id) : null;
         const s = G.mode === 'daily' ? (rec && BY_ID[rec.sid]) || dailyOrder(g.id, today())[0] : queueFor(g.id)[0];
@@ -494,7 +537,14 @@
     if (G.mode === 'daily') {
       const rec = dailyRec(G.genre);
       if (rec && BY_ID[rec.sid]) { candidates = [BY_ID[rec.sid]]; G.tries = rec.tries || []; G.done = !!rec.done; G.won = !!rec.won; }
-      else candidates = dailyOrder(G.genre, today()).slice(0, 8);
+      else {
+        candidates = dailyOrder(G.genre, today());
+        if (G.genre === 'mix') {
+          const taken = {}; LIVE_GENRES.forEach(function (g) { if (g.id !== 'mix') { const d = dailyOrder(g.id, today())[0]; if (d) taken[d.id] = 1; } });
+          candidates = candidates.filter(function (c) { return !taken[c.id]; });
+        }
+        candidates = candidates.slice(0, 8);
+      }
     } else {
       candidates = queueFor(G.genre).slice(0, 8);
     }
@@ -505,10 +555,8 @@
         const track = await cue(song);
         if (token !== G.token) return;
         G.song = song; G.track = track; G.phase = 'ready';
-        if (G.mode === 'free') {
-          const q = QUEUE[G.genre], at = q.indexOf(song); if (at >= 0) q.splice(0, at + 1);   // drop it and any that failed before it
-          G.seen.push(song.id); if (G.seen.length > 60) G.seen.shift();
-        }
+        if (G.mode === 'free') { const q = QUEUE[G.genre], at = q ? q.indexOf(song) : -1; if (at > 0) q.splice(0, at); }   // drop any that failed before it
+        markPlayed(song);
         persistDaily(); render(); loadAhead(); return;
       } catch (e) {
         if (token !== G.token) return;
@@ -527,7 +575,7 @@
     if (guess.id === s.id) return { k: 'correct' };
     const sameSinger = guess.artists.filter(function (a) { return s.artists.some(function (b) { return fold(a) === fold(b); }); })[0];
     if (sameSinger) return { k: 'close', why: 'Right singer: ' + sameSinger };
-    if (s.f && guess.f && fold(s.f) === fold(guess.f)) return { k: 'close', why: 'Right ' + (s.g === 'indie' ? 'album' : 'film') + ': ' + s.f };
+    if (s.f && guess.f && fold(s.f) === fold(guess.f)) return { k: 'close', why: 'Right ' + (FILM_GENRES[s.g] ? 'film' : 'album') + ': ' + s.f };
     return { k: 'wrong' };
   }
 
@@ -578,7 +626,7 @@
   function renderPickers() {
     Array.prototype.forEach.call($('modes').children, function (b) { b.setAttribute('aria-selected', String(b.dataset.mode === G.mode)); });
     const day = store.daily[today()] || {};
-    $('genres').innerHTML = GENRES.map(function (g) {
+    $('genres').innerHTML = LIVE_GENRES.map(function (g) {
       const rec = G.mode === 'daily' ? day[g.id] : null;
       const tick = rec && rec.done ? '<span class="tick" aria-label="' + (rec.won ? 'solved' : 'missed') + '">' + (rec.won ? '\u2713' : '\u2715') + '</span>' : '';
       return '<button role="tab" type="button" data-genre="' + g.id + '" aria-selected="' + (g.id === G.genre) + '">' + esc(g.name) + tick + '</button>';
@@ -629,7 +677,7 @@
       const misses = G.tries.length;
       if (misses >= 3) out.push('<span class="hint">Era <b>' + (Math.floor(G.song.y / 10) * 10) + 's</b></span>');
       if (misses >= 5) {
-        if (G.song.g !== 'indie' && G.song.f) out.push('<span class="hint">Film starts with <b>' + esc(G.song.f.replace(/^the /i, '').charAt(0).toUpperCase()) + '</b></span>');
+        if (FILM_GENRES[G.song.g] && G.song.f) out.push('<span class="hint">Film starts with <b>' + esc(G.song.f.replace(/^the /i, '').charAt(0).toUpperCase()) + '</b></span>');
         else out.push('<span class="hint">Singer starts with <b>' + esc(G.song.artists[0].charAt(0).toUpperCase()) + '</b></span>');
       }
     }
@@ -830,7 +878,7 @@
     d.addEventListener('click', function (e) { if (e.target === d || e.target.hasAttribute('data-close')) { if (d.close) d.close(); else d.removeAttribute('open'); } });
   });
 
-  Object.assign(window.__dhun, { tunes: TUNES, buckets: BUCKETS, decoded: DECODED, bytes: BYTES, queue: QUEUE, store: function () { return store; }, G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText });
+  Object.assign(window.__dhun, { buildQueue: buildQueue, tunes: TUNES, buckets: BUCKETS, decoded: DECODED, bytes: BYTES, queue: QUEUE, store: function () { return store; }, G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText });
 
   // ---------- maintenance tools: ?resolve bakes clip addresses, ?verify checks them ----------
   const tool = /[?&](resolve|verify)\b/.exec(location.search);
@@ -845,7 +893,7 @@
       for (let i = 0; i < list.length; i++) {
         const s = list[i]; document.title = 'R ' + (i + 1) + '/' + list.length;
         const first = s.artists[0];
-        const qs = (s.g === 'indie' || !s.f || s.f === s.t) ? [s.t + ' ' + first, s.t] : [s.t + ' ' + s.f, s.t + ' ' + first, s.t];
+        const qs = (!FILM_GENRES[s.g] || !s.f || s.f === s.t) ? [s.t + ' ' + first, s.t] : [s.t + ' ' + s.f, s.t + ' ' + first, s.t];
         let hit = null, weak = null;
         for (const q of qs) {
           let res = null;
