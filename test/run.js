@@ -123,6 +123,8 @@ async function makePage(browser, opts = {}) {
   // full preview after the round
   await page.click('#play'); await page.waitForTimeout(900);
   ok(await page.evaluate(() => document.getElementById('tape').classList.contains('is-playing')), 'full preview keeps playing after the round');
+  ok(await page.evaluate(() => __dhun.player.a && __dhun.player.a.duration > 25), 'post-round play is the whole preview, not the 15s clip');
+  ok(await page.locator('.full-links a').count() === 4 && (await page.getAttribute('.full-links a', 'href')).startsWith('https://www.youtube.com/results?search_query='), 'result card links to the full song in four apps');
   await page.click('#play');
   // reload: daily state restored
   await page.reload();

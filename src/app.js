@@ -664,7 +664,7 @@
     b.setAttribute('aria-label', Player.playing ? 'Stop' : 'Play clip');
     if (G.phase === 'loading') { $('playTitle').textContent = 'Cueing the tape'; $('playNote').textContent = 'Finding the preview for this round.'; }
     else if (!ready) { $('playTitle').textContent = 'No clip loaded'; $('playNote').textContent = ''; }
-    else if (G.done) { $('playTitle').textContent = 'Play the full preview'; $('playNote').textContent = 'About ' + Math.round(Player.length()) + ' seconds.'; }
+    else if (G.done) { $('playTitle').textContent = 'Play the ' + Math.round(Player.length()) + '-second preview'; $('playNote').textContent = 'For the whole song, use the links on the card below.'; }
     else {
       $('playTitle').textContent = 'Play ' + fmt(clipLen());
       $('playNote').textContent = 'Try ' + (G.tries.length + 1) + ' of ' + MAX_TRIES + '. Replay as often as you like.';
@@ -720,6 +720,16 @@
     wireForm();
   }
 
+  // The game can only play Apple's 30-second preview itself; the whole track lives in the streaming apps.
+  function fullLinks(song) {
+    const q = encodeURIComponent(song.t.replace(/\(.*?\)/g, '').trim() + ' ' + (FILM_GENRES[song.g] && song.f ? song.f : song.artists[0]));
+    return [
+      ['YouTube', 'https://www.youtube.com/results?search_query=' + q],
+      ['Spotify', 'https://open.spotify.com/search/' + q],
+      ['Apple Music', 'https://music.apple.com/in/search?term=' + q],
+      ['JioSaavn', 'https://www.jiosaavn.com/search/' + q]
+    ];
+  }
   function renderResult(p) {
     const s = G.song, n = G.tries.length, tr = G.track || {};
     const kicker = G.won ? 'Sahi jawab. You got it in ' + fmt(STEPS[n - 1]) + (n === 1 ? ', on the first try.' : ', on try ' + n + '.') : 'Not this time. The song was:';
@@ -729,7 +739,8 @@
     p.innerHTML = '<div class="result"><p class="result-react">' + esc(react) + '</p><p class="result-kicker ' + (G.won ? 'win' : 'loss') + '">' + kicker + '</p>' +
       '<div class="result-song">' + art + '<div><h2 class="result-title">' + esc(s.t) + '</h2><p class="result-by">' + esc(s.a) + (s.f && s.f !== s.t ? '<br>' + esc(s.f) + ', ' + s.y : '<br>' + s.y) + '</p></div></div>' +
       '<div class="actions"><button class="btn ghost" type="button" id="share">Share result</button><button class="btn" type="button" id="again">' + again + '</button></div>' +
-      '<p class="result-foot">' + (tr.link ? '<a href="' + esc(tr.link) + '" target="_blank" rel="noopener">Open in ' + esc(tr.from) + '</a>' : '<span></span>') +
+      '<div class="full"><p class="full-label">Hear the full song</p><div class="full-links">' + fullLinks(s).map(function (l) { return '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + l[0] + '</a>'; }).join('') + '</div></div>' +
+      '<p class="result-foot"><span></span>' +
       (G.mode === 'daily' ? '<span id="count"></span>' : '<span>Free play streak ' + store.stats.free.streak + '</span>') + '</p></div>';
     $('share').onclick = share;
     $('again').onclick = function () { if (G.mode === 'daily') setMode('free'); else startRound(); };
@@ -878,7 +889,7 @@
     d.addEventListener('click', function (e) { if (e.target === d || e.target.hasAttribute('data-close')) { if (d.close) d.close(); else d.removeAttribute('open'); } });
   });
 
-  Object.assign(window.__dhun, { buildQueue: buildQueue, tunes: TUNES, buckets: BUCKETS, decoded: DECODED, bytes: BYTES, queue: QUEUE, store: function () { return store; }, G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText });
+  Object.assign(window.__dhun, { player: Player, buildQueue: buildQueue, tunes: TUNES, buckets: BUCKETS, decoded: DECODED, bytes: BYTES, queue: QUEUE, store: function () { return store; }, G: G, SONGS: SONGS, POOLS: POOLS, pickBest: pickBest, find: find, dailyOrder: dailyOrder, fold: fold, shareText: shareText });
 
   // ---------- maintenance tools: ?resolve bakes clip addresses, ?verify checks them ----------
   const tool = /[?&](resolve|verify)\b/.exec(location.search);
